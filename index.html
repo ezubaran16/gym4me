@@ -1368,28 +1368,28 @@
           if (!ex) return '';
           const wVal = getWeight(ex.id);
           return `
-            <div class="py-2.5 border-t border-slate-100 first:border-t-0 flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2 min-w-0 flex-1">
+            <div class="py-3 sm:py-2.5 border-t border-slate-100 first:border-t-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-2">
+              <div class="flex items-start sm:items-center gap-2.5 sm:gap-2 min-w-0 flex-1">
                 ${renderExerciseThumb(ex, 'w-10 h-10')}
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-1.5 flex-wrap">
-                    <span class="text-xs font-bold text-slate-900 truncate">${ex.name}</span>
+                    <span class="text-xs font-bold text-slate-900 leading-snug line-clamp-2 sm:line-clamp-none sm:truncate">${ex.name}</span>
                   </div>
                   <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                    <span class="text-[10px] text-slate-500 font-medium">${ex.muscle} · ${it.sets}×${it.reps}</span>
+                    <span class="text-[10px] text-slate-500 font-medium whitespace-nowrap">${ex.muscle} · ${it.sets}×${it.reps}</span>
                     ${stimulusBadge(ex.stimulus)}
                   </div>
                 </div>
               </div>
-              <div class="flex items-center gap-1 shrink-0">
-                <input type="number" step="0.5" min="0" inputmode="decimal" placeholder="kg" value="${wVal}" onchange="setWeight('${ex.id}', this.value)" class="w-14 h-8 rounded-lg bg-slate-50 border border-slate-200 text-center text-xs font-bold text-slate-900 focus:border-brand-600 focus:outline-none" title="Carga inicial (kg)" />
-                <button onclick="openShortsOverlay('${ex.id}')" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-brand-50 text-slate-600 hover:text-brand-700 flex items-center justify-center" title="Ver execução">
+              <div class="flex items-center justify-between sm:justify-end gap-2 sm:gap-1 pl-12 sm:pl-0 shrink-0 w-full sm:w-auto">
+                <input type="number" step="0.5" min="0" inputmode="decimal" placeholder="kg" value="${wVal}" onchange="setWeight('${ex.id}', this.value)" class="w-20 sm:w-14 h-9 sm:h-8 rounded-lg bg-slate-50 border border-slate-200 text-center text-xs font-bold text-slate-900 focus:border-brand-600 focus:outline-none" title="Carga inicial (kg)" />
+                <button onclick="openShortsOverlay('${ex.id}')" class="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-slate-100 hover:bg-brand-50 text-slate-600 hover:text-brand-700 flex items-center justify-center" title="Ver execução">
                   <i data-lucide="play" class="w-3.5 h-3.5"></i>
                 </button>
-                <button onclick="openSwapModal('${w.code}', '${it.uid}')" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-amber-50 text-slate-600 hover:text-amber-700 flex items-center justify-center" title="Trocar">
+                <button onclick="openSwapModal('${w.code}', '${it.uid}')" class="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-slate-100 hover:bg-amber-50 text-slate-600 hover:text-amber-700 flex items-center justify-center" title="Trocar">
                   <i data-lucide="repeat" class="w-3.5 h-3.5"></i>
                 </button>
-                <button onclick="removeExercise('${w.code}', '${it.uid}')" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center" title="Remover">
+                <button onclick="removeExercise('${w.code}', '${it.uid}')" class="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center" title="Remover">
                   <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                 </button>
               </div>
