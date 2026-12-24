@@ -1,0 +1,2510 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0D9488" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Gym4Me" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <title>Gym4Me — Seu Treino Inteligente</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            brand: {
+              50: '#F0FDFA',
+              100: '#CCFBF1',
+              500: '#14B8A6',
+              600: '#0D9488',
+              700: '#0F766E',
+              900: '#134E4A'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background: #F4F6F8;
+      color: #0F172A;
+      overflow-x: hidden;
+    }
+    .safe-pb { padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px)); }
+    .nav-safe-pb { padding-bottom: env(safe-area-inset-bottom, 0px); }
+    .hide-scrollbar::-webkit-scrollbar { display: none; }
+    .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-in { animation: fadeSlideUp 0.22s ease-out both; }
+    @keyframes pulseMove {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-10px); }
+    }
+    .pose-anim { animation: pulseMove 2.2s ease-in-out infinite; }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    input[type="number"] { -moz-appearance: textfield; }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-brand-100 selection:text-brand-900">
+  <!-- App Shell -->
+  <div id="app" class="max-w-lg mx-auto min-h-screen bg-[#F4F6F8] relative flex flex-col">
+    <!-- Sticky Header -->
+    <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-sm">
+          <i data-lucide="dumbbell" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-base font-extrabold tracking-tight leading-none text-slate-900">Gym4Me</h1>
+          <p id="header-subtitle" class="text-[11px] font-medium text-slate-500 mt-0.5">Intermediário · Hipertrofia · 4x/sem</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button id="btn-timer-pill" onclick="toggleTimerDrawer()" class="hidden px-2.5 py-1.5 rounded-full bg-slate-900 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm">
+          <i data-lucide="timer" class="w-3.5 h-3.5 text-brand-500"></i>
+          <span id="timer-pill-text">01:30</span>
+        </button>
+        <button onclick="openSetupModal(false)" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 transition text-xs font-semibold text-slate-700 flex items-center gap-1.5" title="Configurar ou refazer programa">
+          <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+          <span>Configurar</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Dynamic View -->
+    <main id="main-content" class="flex-1 px-4 pt-4 safe-pb"></main>
+
+    <!-- Fixed Bottom Navigation Bar (Rule 5) -->
+    <nav id="bottom-nav" class="fixed bottom-0 left-0 right-0 z-40 nav-safe-pb">
+      <div class="max-w-lg mx-auto bg-white/95 backdrop-blur-md border-t border-slate-200 px-1 py-1.5 grid grid-cols-5 gap-0.5 shadow-[0_-4px_20px_rgba(15,23,42,0.05)]">
+        <button data-tab="hoje" onclick="switchTab('hoje')" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition">
+          <i data-lucide="flame" class="w-5 h-5 mb-0.5"></i>
+          <span class="text-[10px] font-semibold leading-tight">Hoje</span>
+        </button>
+        <button data-tab="programa" onclick="switchTab('programa')" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition">
+          <i data-lucide="calendar-days" class="w-5 h-5 mb-0.5"></i>
+          <span class="text-[10px] font-semibold leading-tight">Programa</span>
+        </button>
+        <button data-tab="coach" onclick="switchTab('coach')" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition">
+          <i data-lucide="sparkles" class="w-5 h-5 mb-0.5"></i>
+          <span class="text-[10px] font-semibold leading-tight">Coach</span>
+        </button>
+        <button data-tab="evolucao" onclick="switchTab('evolucao')" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition">
+          <i data-lucide="trending-up" class="w-5 h-5 mb-0.5"></i>
+          <span class="text-[10px] font-semibold leading-tight">Evolução</span>
+        </button>
+        <button data-tab="testes" onclick="switchTab('testes')" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition">
+          <i data-lucide="flask-conical" class="w-5 h-5 mb-0.5"></i>
+          <span class="text-[10px] font-semibold leading-tight">Testes</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast-container" class="fixed top-16 left-1/2 -translate-x-1/2 z-[100] pointer-events-none flex flex-col items-center gap-2 w-[90%] max-w-sm"></div>
+
+  <!-- Rest Timer Bar -->
+  <div id="timer-drawer" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-sm bg-slate-900 text-white rounded-2xl p-3.5 shadow-2xl border border-slate-700 flex items-center justify-between animate-in">
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-brand-600/20 text-brand-500 flex items-center justify-center">
+        <i data-lucide="timer" class="w-5 h-5"></i>
+      </div>
+      <div>
+        <div class="text-[11px] text-slate-400 font-medium">Descanso entre séries</div>
+        <div id="timer-display" class="text-xl font-extrabold tabular-nums tracking-tight">01:30</div>
+      </div>
+    </div>
+    <div class="flex items-center gap-1.5">
+      <button onclick="adjustTimer(-15)" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold">-15</button>
+      <button onclick="adjustTimer(30)" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold">+30</button>
+      <button onclick="stopTimer()" class="w-8 h-8 rounded-lg bg-rose-500/20 text-rose-400 hover:bg-rose-500/30 flex items-center justify-center" aria-label="Fechar timer">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+  </div>
+
+  <!-- Modal Container -->
+  <div id="modal-root"></div>
+
+  <!-- Full-screen In-App Execution & YouTube Shorts Overlay (Rule 4) -->
+  <div id="shorts-overlay" class="hidden fixed inset-0 z-[90] bg-slate-950 text-white flex flex-col">
+    <div class="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-950/95">
+      <div class="min-w-0 pr-3">
+        <div id="shorts-badge" class="text-[10px] font-bold uppercase tracking-wider text-brand-500">Visualização Rápida</div>
+        <h3 id="shorts-title" class="text-sm font-bold truncate">Exercício</h3>
+      </div>
+      <button onclick="closeShortsOverlay()" class="shrink-0 w-10 h-10 rounded-full bg-slate-800 hover:bg-slate-700 active:scale-95 transition flex items-center justify-center text-white" aria-label="Fechar e voltar para o Gym4Me">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+    </div>
+    <div id="shorts-body" class="flex-1 overflow-y-auto px-4 py-4 max-w-lg mx-auto w-full flex flex-col gap-4"></div>
+    <div class="px-4 py-3 border-t border-slate-800 bg-slate-950 nav-safe-pb">
+      <button onclick="closeShortsOverlay()" class="w-full py-3 rounded-xl bg-brand-600 hover:bg-brand-700 font-bold text-sm text-white flex items-center justify-center gap-2">
+        <i data-lucide="arrow-left" class="w-4 h-4"></i>
+        <span>Fechar e voltar ao Gym4Me</span>
+      </button>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // EXERCISE DATABASE — Science-based stimuli & physiotherapy notes
+    // =========================================================================
+    const MUSCLE_GROUPS = [
+      'Peitoral', 'Costas', 'Ombros', 'Bíceps', 'Tríceps',
+      'Quadríceps', 'Posteriores', 'Glúteos', 'Adutores', 'Panturrilhas', 'Core'
+    ];
+
+    const SUBDIVISION_MAP = {
+      'Peitoral': ['Superior (Clavicular)', 'Médio (Esternal)', 'Inferior (Costal)'],
+      'Costas': ['Largura (Latíssimo)', 'Espessura / Meio', 'Trapézio Superior', 'Lombar (Eretores)'],
+      'Ombros': ['Anterior (Frontal)', 'Lateral (Medial)', 'Posterior'],
+      'Bíceps': ['Cabeça Longa', 'Cabeça Curta', 'Braquial / Antebraço'],
+      'Tríceps': ['Cabeça Longa', 'Cabeça Lateral', 'Cabeça Medial'],
+      'Quadríceps': ['Reto Femoral', 'Vastos'],
+      'Posteriores': ['Flexão de Joelho', 'Extensão de Quadril'],
+      'Glúteos': ['Glúteo Máximo', 'Glúteo Médio / Mínimo'],
+      'Adutores': ['Adutor Magno / Longo / Curto'],
+      'Panturrilhas': ['Gastrocnêmio (Em pé)', 'Sóleo (Sentado)'],
+      'Core': ['Reto Abdominal', 'Oblíquos', 'Transverso']
+    };
+
+    const STIMULUS_META = {
+      'Composto': { color: 'bg-indigo-50 text-indigo-700 border-indigo-200', desc: 'Tensão mecânica global com múltiplos grupos' },
+      'Alongado': { color: 'bg-emerald-50 text-emerald-700 border-emerald-200', desc: 'Ênfase em tensão na posição alongada' },
+      'Pico': { color: 'bg-amber-50 text-amber-700 border-amber-200', desc: 'Pico de contração e encurtamento muscular' },
+      'Unilateral': { color: 'bg-sky-50 text-sky-700 border-sky-200', desc: 'Correção de assimetrias e estabilidade articular' },
+      'Estabilizado': { color: 'bg-purple-50 text-purple-700 border-purple-200', desc: 'Alta estabilidade externa para levar perto da falha' },
+      'Metabólico': { color: 'bg-rose-50 text-rose-700 border-rose-200', desc: 'Tempo sob tensão contínuo e controle excêntrico' }
+    };
+
+    const EXERCISES = [
+      // PEITORAL
+      { id: 'sup_incl_halter', name: 'Supino Inclinado com Halteres', muscle: 'Peitoral', sub: 'Superior (Clavicular)', stimulus: 'Alongado', equipment: 'Halteres / Banco', pattern: 'press', cues: 'Banco a 30°. Escápulas retraídas e deprimidas. Desça os halteres controladamente até a linha do peito alto sem perder o controle dos ombros.', physio: 'Excelente liberdade articular para punhos e ombros, reduzindo estresse na cápsula anterior.', rest: 120, shortsQuery: 'supino inclinado halteres execucao correta shorts' },
+      { id: 'sup_reto_barra', name: 'Supino Reto com Barra', muscle: 'Peitoral', sub: 'Médio (Esternal)', stimulus: 'Composto', equipment: 'Barra / Banco', pattern: 'press', cues: 'Pés firmes no chão, leve arco lombar natural, desça a barra na linha inferior do peito e empurre de volta em arco suave.', physio: 'Evite abrir os cotovelos a 90°; mantenha entre 45° e 60° para proteger o manguito rotador.', rest: 150, shortsQuery: 'supino reto barra tecnica correta shorts' },
+      { id: 'sup_maq_art', name: 'Supino Reto na Máquina Articulada', muscle: 'Peitoral', sub: 'Médio (Esternal)', stimulus: 'Estabilizado', equipment: 'Máquina', pattern: 'press', cues: 'Ajuste o banco para que os punhos fiquem na altura do peitoral médio. Empurre mantendo os ombros afastados das orelhas.', physio: 'Ótima estabilidade externa: permite progredir carga com segurança e menor demanda dos estabilizadores.', rest: 105, shortsQuery: 'supino maquina articulada execucao shorts' },
+      { id: 'crucifixo_cabo', name: 'Crucifixo no Cabo (Crossover Médio)', muscle: 'Peitoral', sub: 'Médio (Esternal)', stimulus: 'Pico', equipment: 'Polia', pattern: 'fly', cues: 'Um passo à frente para manter tensão constante. Cotovelos semiflexionados, aproxime os braços à frente do esterno e controle a volta.', physio: 'A polia mantém resistência mesmo no final do movimento, ideal para pico de contração sem sobrecarregar ombros.', rest: 75, shortsQuery: 'crossover polia media peitoral execucao shorts' },
+      { id: 'peck_deck', name: 'Voador / Peck Deck', muscle: 'Peitoral', sub: 'Médio (Esternal)', stimulus: 'Metabólico', equipment: 'Máquina', pattern: 'fly', cues: 'Costas totalmente apoiadas. Feche os braços espremendo o peitoral por 1 segundo e retorne em 3 segundos.', physio: 'Não deixe os cotovelos passarem muito para trás da linha do tronco para poupar a face anterior do ombro.', rest: 75, shortsQuery: 'peck deck voador execucao correta shorts' },
+      { id: 'flexao_bracos', name: 'Flexão de Braços Controlada', muscle: 'Peitoral', sub: 'Médio (Esternal)', stimulus: 'Composto', equipment: 'Peso Corporal', pattern: 'press', cues: 'Corpo em prancha rígida, abdômen firme, desça o peito próximo ao chão e empurre com força.', physio: 'Movimento natural de escápula (protração no topo), ótimo para saúde escapuloumeral.', rest: 90, shortsQuery: 'flexao de bracos execucao correta shorts' },
+
+      // COSTAS
+      { id: 'puxada_frente', name: 'Puxada Frontal Aberta (Pulley)', muscle: 'Costas', sub: 'Largura (Latíssimo)', stimulus: 'Alongado', equipment: 'Polia', pattern: 'pull_v', cues: 'Inicie deprimindo as escápulas. Puxe a barra até o topo do peito, cotovelos apontando para baixo e para os lados.', physio: 'Evite balançar o tronco para trás; mantenha o abdômen ativado para não sobrecarregar a lombar.', rest: 105, shortsQuery: 'puxada frontal pulley execucao correta shorts' },
+      { id: 'remada_apoiada', name: 'Remada com Peito Apoiado (Máquina/Banco)', muscle: 'Costas', sub: 'Espessura / Meio', stimulus: 'Estabilizado', equipment: 'Máquina / Banco', pattern: 'pull_h', cues: 'Encoste o peito no apoio para zerar o impulso. Puxe os cotovelos para trás, juntando as escápulas no final.', physio: 'Minimiza compressão axial e fadiga lombar — excelente escolha de longevidade.', rest: 105, shortsQuery: 'remada peito apoiado execucao correta shorts' },
+      { id: 'remada_unilat', name: 'Remada Unilateral com Halter (Serrote)', muscle: 'Costas', sub: 'Espessura / Meio', stimulus: 'Unilateral', equipment: 'Halter / Banco', pattern: 'pull_h', cues: 'Apoie mão e joelho no banco (ou mão firme). Puxe o halter em direção ao quadril em arco, alongando bem no fundo.', physio: 'Permite corrigir diferenças entre os lados e trabalhar grande amplitude do grande dorsal.', rest: 90, shortsQuery: 'remada unilateral serrote execucao correta shorts' },
+      { id: 'remada_baixa', name: 'Remada Baixa no Cabo (Triângulo)', muscle: 'Costas', sub: 'Espessura / Meio', stimulus: 'Pico', equipment: 'Polia', pattern: 'pull_h', cues: 'Coluna neutra. Traga o triângulo até o abdômen inferior, segure 1s apertando as costas e controle a extensão.', physio: 'Permita leve projeção escapular controlada à frente sem arredondar a região lombar.', rest: 90, shortsQuery: 'remada baixa triangulo cabo execucao shorts' },
+      { id: 'pulldown_corda', name: 'Pulldown na Polia com Corda/Barra', muscle: 'Costas', sub: 'Largura (Latíssimo)', stimulus: 'Metabólico', equipment: 'Polia', pattern: 'pull_v', cues: 'Braços quase estendidos, empurre a barra em arco até as coxas sem usar o tríceps.', physio: 'Ótimo para gerar conexão mente-músculo no dorsal sem estressar bíceps ou lombar.', rest: 75, shortsQuery: 'pulldown polia costas execucao correta shorts' },
+      { id: 'barra_fixa_grav', name: 'Barra Fixa / Graviton', muscle: 'Costas', sub: 'Largura (Latíssimo)', stimulus: 'Composto', equipment: 'Barra / Graviton', pattern: 'pull_v', cues: 'Suba levando o peito em direção à barra, sem esticar o queixo. Desça até alongar completamente os dorsais.', physio: 'No Graviton, controle bem a descida para proteger o ombro na extensão total.', rest: 120, shortsQuery: 'barra fixa graviton execucao correta shorts' },
+
+      // OMBROS
+      { id: 'elev_lat_halter', name: 'Elevação Lateral com Halteres', muscle: 'Ombros', sub: 'Lateral (Medial)', stimulus: 'Pico', equipment: 'Halteres', pattern: 'raise', cues: 'Eleve os braços no plano da escápula (ligeiramente à frente do corpo, ~20–30°) até a linha dos ombros.', physio: 'Evite rodar os ombros para dentro ("derramar a jarra"); mantenha polegares neutros para evitar impacto subacromial.', rest: 75, shortsQuery: 'elevacao lateral halteres plano escapular shorts' },
+      { id: 'elev_lat_cabo', name: 'Elevação Lateral na Polia (Unilateral)', muscle: 'Ombros', sub: 'Lateral (Medial)', stimulus: 'Alongado', equipment: 'Polia', pattern: 'raise', cues: 'Polia na altura do punho ou joelho. Puxe lateralmente com controle total na descida.', physio: 'Tensão máxima já no início do movimento, complementando perfeitamente a elevação com halteres.', rest: 60, shortsQuery: 'elevacao lateral polia unilateral shorts' },
+      { id: 'desenv_halter', name: 'Desenvolvimento com Halteres Sentado', muscle: 'Ombros', sub: 'Anterior (Frontal)', stimulus: 'Composto', equipment: 'Halteres / Banco', pattern: 'press', cues: 'Banco levemente inclinado (75–80°). Cotovelos levemente à frente do tronco, empurre sem hiperestender a lombar.', physio: 'Apoiar as costas e usar o plano escapular reduz sobrecarga cervical e articular.', rest: 120, shortsQuery: 'desenvolvimento halteres sentado execucao shorts' },
+      { id: 'desenv_maq', name: 'Desenvolvimento na Máquina', muscle: 'Ombros', sub: 'Anterior (Frontal)', stimulus: 'Estabilizado', equipment: 'Máquina', pattern: 'press', cues: 'Ajuste o banco para iniciar na altura do queixo/orelhas. Empurre de forma contínua mantendo costelas para baixo.', physio: 'Alta estabilidade externa, ótima alternativa caso haja desconforto em estabilizar pesos livres acima da cabeça.', rest: 105, shortsQuery: 'desenvolvimento maquina ombro execucao shorts' },
+      { id: 'crucifixo_inv_maq', name: 'Crucifixo Inverso na Máquina (Posterior)', muscle: 'Ombros', sub: 'Posterior', stimulus: 'Estabilizado', equipment: 'Máquina', pattern: 'fly', cues: 'Peito apoiado. Abra os braços pensando em afastar as mãos lateralmente, não em juntar demais as escápulas.', physio: 'Fundamental para equilibrar a postura e proteger os ombros contra o encurtamento anterior.', rest: 75, shortsQuery: 'crucifixo inverso maquina deltoide posterior shorts' },
+      { id: 'face_pull', name: 'Face Pull na Polia com Corda', muscle: 'Ombros', sub: 'Posterior', stimulus: 'Metabólico', equipment: 'Polia', pattern: 'pull_h', cues: 'Puxe a corda na direção da testa abrindo os cotovelos e rodando os ombros externamente.', physio: 'Exercício de ouro da fisioterapia para saúde do manguito rotador e estabilidade escapular.', rest: 75, shortsQuery: 'face pull polia corda execucao correta shorts' },
+
+      // BÍCEPS
+      { id: 'rosca_inclinada', name: 'Rosca Inclinada com Halteres', muscle: 'Bíceps', sub: 'Cabeça Longa', stimulus: 'Alongado', equipment: 'Halteres / Banco', pattern: 'curl', cues: 'Banco a 45°. Deixe os braços penderem atrás do tronco, suba sem avançar os cotovelos e desça devagar.', physio: 'Gera excelente tensão em alongamento; evite esticar o cotovelo de forma brusca no final.', rest: 75, shortsQuery: 'rosca inclinada halteres execucao correta shorts' },
+      { id: 'rosca_direta_w', name: 'Rosca Direta com Barra W', muscle: 'Bíceps', sub: 'Cabeça Curta', stimulus: 'Composto', equipment: 'Barra W', pattern: 'curl', cues: 'Cotovelos junto ao tronco, punhos alinhados à curvatura da barra. Suba firme e controle a descida por 2–3s.', physio: 'A barra W reduz significativamente o estresse em valgo nos punhos comparada à barra reta.', rest: 75, shortsQuery: 'rosca direta barra w execucao correta shorts' },
+      { id: 'rosca_martelo', name: 'Rosca Martelo com Halteres', muscle: 'Bíceps', sub: 'Braquial / Antebraço', stimulus: 'Unilateral', equipment: 'Halteres', pattern: 'curl', cues: 'Pegada neutra (palmas voltadas para dentro). Alterne ou faça simultâneo mantendo ombros quietos.', physio: 'Posição mais amigável para cotovelos e punhos sensíveis.', rest: 75, shortsQuery: 'rosca martelo halteres execucao correta shorts' },
+      { id: 'rosca_bayesian', name: 'Rosca na Polia Baixa (Bayesian)', muscle: 'Bíceps', sub: 'Cabeça longa', stimulus: 'Metabólico', equipment: 'Polia', pattern: 'curl', cues: 'De costas para a polia, braço levemente para trás do corpo. Flexione o cotovelo mantendo o ombro estável.', physio: 'Tensão constante no alongamento sem sobrecarga lombar.', rest: 60, shortsQuery: 'rosca bayesian polia execucao correta shorts' },
+
+      // TRÍCEPS
+      { id: 'triceps_testa_cabo', name: 'Tríceps Francês / Acima da Cabeça na Polia', muscle: 'Tríceps', sub: 'Cabeça Longa', stimulus: 'Alongado', equipment: 'Polia', pattern: 'ext', cues: 'Com a corda acima da cabeça, estenda os cotovelos à frente sem abrir demais os braços.', physio: 'Estímulo de alongamento altamente eficaz para a cabeça longa; ajuste a altura da polia para conforto do cotovelo.', rest: 75, shortsQuery: 'triceps frances corda polia execucao shorts' },
+      { id: 'triceps_corda', name: 'Tríceps Pulley com Corda', muscle: 'Tríceps', sub: 'Cabeça Lateral', stimulus: 'Pico', equipment: 'Polia', pattern: 'ext', cues: 'Cotovelos fixos ao lado do tronco. Estenda completamente afastando a corda no final e volte até pouco acima de 90°.', physio: 'Ótimo controle articular e tensão constante sem pressão no punho.', rest: 75, shortsQuery: 'triceps pulley corda execucao correta shorts' },
+      { id: 'triceps_testa_halter', name: 'Tríceps Testa com Halteres', muscle: 'Tríceps', sub: 'Cabeça Longa', stimulus: 'Unilateral', equipment: 'Halteres / Banco', pattern: 'ext', cues: 'Pegada neutra, desça os halteres ao lado das orelhas com leve inclinação do braço para trás.', physio: 'Halteres permitem trajetória livre e confortável para os cotovelos.', rest: 90, shortsQuery: 'triceps testa halteres execucao correta shorts' },
+      { id: 'triceps_mergulho_maq', name: 'Tríceps na Máquina (Mergulho Sentado)', muscle: 'Tríceps', sub: 'Cabeça Medial', stimulus: 'Estabilizado', equipment: 'Máquina', pattern: 'press', cues: 'Tronco estável e ombros para baixo. Empurre as alças até estender os cotovelos sem elevar o trapézio.', physio: 'Alternativa bem mais segura para os ombros do que paralelas livres.', rest: 90, shortsQuery: 'triceps mergulho maquina execucao shorts' },
+
+      // QUADRÍCEPS
+      { id: 'leg_press_45', name: 'Leg Press 45°', muscle: 'Quadríceps', sub: 'Vastos', stimulus: 'Composto', equipment: 'Máquina', pattern: 'squat', cues: 'Pés na largura dos ombros no meio/baixo da plataforma. Desça até onde o quadril não desgrudar do encosto.', physio: 'Coluna totalmente apoiada — reduz compressão axial na lombar mantendo alto estímulo de força e hipertrofia.', rest: 150, shortsQuery: 'leg press 45 execucao correta shorts' },
+      { id: 'agach_goblet', name: 'Agachamento Goblet / Hack', muscle: 'Quadríceps', sub: 'Vastos', stimulus: 'Estabilizado', equipment: 'Halter / Hack', pattern: 'squat', cues: 'Peito erguido, joelhos acompanhando a ponta dos pés. Desça com controle e suba empurrando o chão.', physio: 'Tronco mais ereto que o agachamento livre, aliviando a carga de cisalhamento lombar.', rest: 120, shortsQuery: 'agachamento goblet hack execucao correta shorts' },
+      { id: 'bulgaro_halter', name: 'Agachamento Búlgaro (Unilateral)', muscle: 'Quadríceps', sub: 'Vastos', stimulus: 'Unilateral', equipment: 'Halteres / Banco', pattern: 'lunge', cues: 'Pé traseiro apoiado no banco. Tronco levemente inclinado, desça com controle focando na perna da frente.', physio: 'Elimina assimetrias e melhora a estabilidade de joelho e quadril sem comprimir a coluna.', rest: 105, shortsQuery: 'agachamento bulgaro execucao correta shorts' },
+      { id: 'cadeira_extensora', name: 'Cadeira Extensora', muscle: 'Quadríceps', sub: 'Reto Femoral', stimulus: 'Pico', equipment: 'Máquina', pattern: 'ext_leg', cues: 'Alinhe o joelho com o eixo da máquina. Segure 1s no topo da extensão e controle a descida em 3s.', physio: 'Isola o reto femoral — músculo biarticular que não recebe estímulo máximo só com agachamentos.', rest: 90, shortsQuery: 'cadeira extensora execucao correta shorts' },
+      { id: 'afundo_passada', name: 'Afundo no Lugar com Halteres', muscle: 'Quadríceps', sub: 'Vastos', stimulus: 'Metabólico', equipment: 'Halteres', pattern: 'lunge', cues: 'Base estável, desça o joelho de trás quase até o solo e empurre firme com o calcanhar da frente.', physio: 'Se sentir desconforto no joelho da frente, dê um passo levemente maior para distribuir ao quadril.', rest: 90, shortsQuery: 'afundo com halteres execucao correta shorts' },
+
+      // POSTERIORES
+      { id: 'stiff_halter', name: 'Stiff / RDL com Halteres', muscle: 'Posteriores', sub: 'Extensão de Quadril', stimulus: 'Alongado', equipment: 'Halteres', pattern: 'hinge', cues: 'Joelhos semiflexionados fixos. Empurre o quadril para trás mantendo coluna neutra e halteres raspando as coxas.', physio: 'Interrompa a descida assim que o quadril parar de recuar — ir além curva a lombar sem ganhar alongamento.', rest: 120, shortsQuery: 'stiff rdl halteres execucao correta shorts' },
+      { id: 'mesa_flexora', name: 'Mesa Flexora', muscle: 'Posteriores', sub: 'Flexão de Joelho', stimulus: 'Pico', equipment: 'Máquina', pattern: 'curl_leg', cues: 'Mantenha o quadril pressionado no banco (não levante o bumbum ao puxar). Desça devagar.', physio: 'Excelente isolamento dos isquiotibiais com zero estresse na coluna.', rest: 90, shortsQuery: 'mesa flexora execucao correta shorts' },
+      { id: 'cadeira_flexora', name: 'Cadeira Flexora', muscle: 'Posteriores', sub: 'Flexão de Joelho', stimulus: 'Alongado', equipment: 'Máquina', pattern: 'curl_leg', cues: 'Prenda bem a trava sobre as coxas. Como o quadril está dobrado, os posteriores já começam alongados — ótimo para hipertrofia.', physio: 'Estudos modernos mostram leve vantagem hipertrófica da cadeira sobre a mesa justamente pelo alongamento.', rest: 90, shortsQuery: 'cadeira flexora execucao correta shorts' },
+      { id: 'flexora_unilat', name: 'Flexora Vertical Unilateral', muscle: 'Posteriores', sub: 'Flexão de Joelho', stimulus: 'Unilateral', equipment: 'Máquina', pattern: 'curl_leg', cues: 'Apoie bem a coxa na almofada. Flexione até o máximo e controle a volta.', physio: 'Corrige desequilíbrios entre perna direita e esquerda, importante para prevenção de lesões.', rest: 75, shortsQuery: 'flexora unilateral execucao correta shorts' },
+
+      // GLÚTEOS
+      { id: 'elevacao_pelvica', name: 'Elevação Pélvica (Máquina ou Barra)', muscle: 'Glúteos', sub: 'Glúteo Máximo', stimulus: 'Pico', equipment: 'Máquina / Barra', pattern: 'hinge', cues: 'Apoie o meio das costas no banco, queixo próximo ao peito e suba até o quadril alinhar. Segure 1s no topo.', physio: 'Evite hiperestender a lombar no alto; foque na retroversão suave do quadril.', rest: 120, shortsQuery: 'elevacao pelvica gluteo execucao correta shorts' },
+      { id: 'cadeira_abdutora', name: 'Cadeira Abdutora', muscle: 'Glúteos', sub: 'Glúteo Médio / Mínimo', stimulus: 'Metabólico', equipment: 'Máquina', pattern: 'abd', cues: 'Costas apoiadas (ou leve inclinação à frente). Abra as pernas com controle sem dar trancos.', physio: 'Fortalece os estabilizadores laterais do quadril, essencial para proteger joelhos e lombar.', rest: 75, shortsQuery: 'cadeira abdutora gluteo medio execucao shorts' },
+      { id: 'ext_quadril_polia', name: 'Extensão de Quadril na Polia (Coice)', muscle: 'Glúteos', sub: 'Glúteo Máximo', stimulus: 'Unilateral', equipment: 'Polia', pattern: 'hinge', cues: 'Tronco estável apoiado na torre. Empurre a perna para trás levemente diagonal sem arquear a lombar.', physio: 'Isolamento limpo com tensão constante e baixo impacto articular.', rest: 75, shortsQuery: 'coice gluteo polia execucao correta shorts' },
+
+      // PANTURRILHAS
+      { id: 'pant_em_pe', name: 'Panturrilha em Pé (Máquina ou Leg)', muscle: 'Panturrilhas', sub: 'Gastrocnêmio (Em pé)', stimulus: 'Alongado', equipment: 'Máquina', pattern: 'calf', cues: 'Desça o calcanhar até o alongamento máximo, faça pausa de 1–2s embaixo e suba com firmeza.', physio: 'A pausa embaixo remove o rebote do tendão de Aquiles e multiplica o estímulo muscular.', rest: 60, shortsQuery: 'panturrilha em pe execucao correta shorts' },
+      { id: 'pant_sentado', name: 'Panturrilha Sentado', muscle: 'Panturrilhas', sub: 'Sóleo (Sentado)', stimulus: 'Pico', equipment: 'Máquina', pattern: 'calf', cues: 'Amplitude completa, controle lento na descida e pausa no ponto mais baixo.', physio: 'Complementa a panturrilha em pé por enfatizar o músculo sóleo.', rest: 60, shortsQuery: 'panturrilha sentado soleo execucao shorts' },
+
+      // CORE
+      { id: 'abd_polia_ajoelhado', name: 'Abdominal Supra na Polia (Cable Crunch)', muscle: 'Core', sub: 'Reto Abdominal', stimulus: 'Composto', equipment: 'Polia', pattern: 'core', cues: 'Quadril parado! Enrole a coluna levando as costelas em direção à pelve, expirando no final.', physio: 'Permite progredir carga como qualquer outro músculo sem puxar o pescoço.', rest: 60, shortsQuery: 'abdominal polia cable crunch execucao shorts' },
+      { id: 'prancha_isometrica', name: 'Prancha Ventral com Ativação', muscle: 'Core', sub: 'Transverso', stimulus: 'Estabilizado', equipment: 'Colchonete', pattern: 'core', cues: 'Antebraços firmes, glúteos contraídos, puxe o umbigo suavemente para dentro. Mantenha respiração fluida.', physio: 'Excelente proteção lombar contra forças de extensão excessiva.', rest: 60, shortsQuery: 'prancha abdominal execucao correta shorts' },
+      { id: 'pallof_press', name: 'Pallof Press na Polia', muscle: 'Core', sub: 'Oblíquos', stimulus: 'Unilateral', equipment: 'Polia', pattern: 'core', cues: 'De lado para a polia, estenda os braços à frente do peito resistindo à vontade do cabo de girar seu tronco.', physio: 'Padrão ouro da fisioterapia moderna para estabilidade rotacional do core.', rest: 60, shortsQuery: 'pallof press polia core execucao shorts' },
+      { id: 'abd_infra_banco', name: 'Elevação de Pernas Controlada', muscle: 'Core', sub: 'Reto Abdominal (Infra)', stimulus: 'Metabólico', equipment: 'Banco / Barra', pattern: 'core', cues: 'Enrole a pelve para cima no topo (evite só balançar as pernas) e controle a descida sem arquear a lombar.', physio: 'Se sentir desconforto lombar, flexione os joelhos durante o movimento.', rest: 60, shortsQuery: 'elevacao de pernas abdominal execucao shorts' },
+      // --- Novas porções / subdivisões adicionadas a partir do mapa muscular ---
+      { id: 'crossover_alta', name: 'Crossover Polia Alta (Inferior)', muscle: 'Peitoral', sub: 'Inferior (Costal)', stimulus: 'Pico', equipment: 'Polia', pattern: 'fly', cues: 'Polias no topo. Traga os cabos de cima para baixo e à frente do quadril, espremendo a porção inferior do peitoral.', physio: 'Mantenha ombros deprimidos e evite jogar o corpo para a frente usando impulso.', rest: 75, shortsQuery: 'crossover polia alta peitoral inferior shorts' },
+      { id: 'sup_declinado', name: 'Supino Declinado com Halteres', muscle: 'Peitoral', sub: 'Inferior (Costal)', stimulus: 'Composto', equipment: 'Halteres / Banco', pattern: 'press', cues: 'Banco levemente declinado. Desça com cotovelos em 45–60° e empurre de forma controlada.', physio: 'Ângulo geralmente confortável para quem sente desconforto na porção anterior do ombro.', rest: 120, shortsQuery: 'supino declinado halteres execucao shorts' },
+      { id: 'encolhimento_halter', name: 'Encolhimento de Ombros com Halteres', muscle: 'Costas', sub: 'Trapézio Superior', stimulus: 'Pico', equipment: 'Halteres', pattern: 'raise', cues: 'Eleve os ombros reto em direção às orelhas, segure 1s no topo e desça totalmente sem girar os ombros.', physio: 'Evite movimentos circulares para proteger a cervical e o acrômio.', rest: 75, shortsQuery: 'encolhimento ombros halteres trapezio shorts' },
+      { id: 'hiperext_lombar', name: 'Hiperextensão Lombar (Banco Romano)', muscle: 'Costas', sub: 'Lombar (Eretores)', stimulus: 'Estabilizado', equipment: 'Banco Romano', pattern: 'hinge', cues: 'Apoie o quadril no banco. Desça mantendo coluna neutra e suba apenas até o tronco alinhar com as pernas.', physio: 'Não hiperestenda a coluna no topo; contraia glúteos e eretores em isometria segura.', rest: 90, shortsQuery: 'hiperextensao lombar banco romano execucao shorts' },
+      { id: 'rosca_scott', name: 'Rosca Scott (Máquina ou Barra W)', muscle: 'Bíceps', sub: 'Cabeça Curta', stimulus: 'Estabilizado', equipment: 'Máquina / Barra W', pattern: 'curl', cues: 'Cotovelos à frente do tronco totalmente apoiados. Suba sem descolar as axilas do apoio e controle a descida.', physio: 'Não trave os cotovelos bruscamente no ponto mais baixo para proteger o tendão do bíceps.', rest: 75, shortsQuery: 'rosca scott execucao correta shorts' },
+      { id: 'rosca_inversa', name: 'Rosca Inversa com Barra W', muscle: 'Bíceps', sub: 'Braquial / Antebraço', stimulus: 'Metabólico', equipment: 'Barra W', pattern: 'curl', cues: 'Pegada pronada (palmas para baixo). Mantenha punhos firmes e neutros durante toda a subida.', physio: 'Excelente para equilibrar extensores do antebraço e saúde do cotovelo.', rest: 60, shortsQuery: 'rosca inversa barra w antebraco shorts' },
+      { id: 'triceps_barra_reta', name: 'Tríceps Pulley Barra Reta / Supino Fechado', muscle: 'Tríceps', sub: 'Cabeça Medial', stimulus: 'Composto', equipment: 'Polia / Barra', pattern: 'ext', cues: 'Pegada na largura dos ombros, cotovelos próximos ao tronco. Estenda completamente com controle.', physio: 'Ajuda a desenvolver força geral de extensão de cotovelo em sinergia com peitoral.', rest: 90, shortsQuery: 'triceps pulley barra reta execucao shorts' },
+      { id: 'cadeira_adutora', name: 'Cadeira Adutora', muscle: 'Adutores', sub: 'Adutor Magno / Longo / Curto', stimulus: 'Estabilizado', equipment: 'Máquina', pattern: 'abd', cues: 'Costas firmes no encosto. Feche as pernas de forma controlada, segure 1s e controle a abertura.', physio: 'Trabalha estabilidade pélvica interna e complementa agachamentos.', rest: 75, shortsQuery: 'cadeira adutora execucao correta shorts' },
+      { id: 'agach_sumo', name: 'Agachamento Sumô com Halter', muscle: 'Adutores', sub: 'Adutor Magno / Longo / Curto', stimulus: 'Composto', equipment: 'Halter', pattern: 'squat', cues: 'Pés bem afastados e pontas levemente para fora. Desça mantendo joelhos alinhados aos pés e peito erguido.', physio: 'Ótima opção multiarticular que integra adutores, glúteos e quadríceps com menor carga axial.', rest: 105, shortsQuery: 'agachamento sumo halter execucao shorts' },
+      { id: 'woodchopper_polia', name: 'Woodchopper na Polia (Oblíquos)', muscle: 'Core', sub: 'Oblíquos', stimulus: 'Unilateral', equipment: 'Polia', pattern: 'core', cues: 'Pés firmes, gire o tronco na diagonal controlando a ida e a volta sem deixar o quadril solto.', physio: 'Fortalece oblíquos internos e externos de forma funcional.', rest: 60, shortsQuery: 'woodchopper polia obliquos execucao shorts' },
+      { id: 'prancha_lateral', name: 'Prancha Lateral Isométrica', muscle: 'Core', sub: 'Oblíquos', stimulus: 'Estabilizado', equipment: 'Colchonete', pattern: 'core', cues: 'Cotovelo abaixo do ombro, corpo em linha reta da cabeça aos pés. Sustente ambos os lados pelo mesmo tempo.', physio: 'Excelente estabilização lateral da lombar e do quadril médio.', rest: 60, shortsQuery: 'prancha lateral obliquos execucao shorts' }
+,
+      // === EXPANSÃO DO BANCO DE DADOS ===
+      { id: 'sup_incl_barra', name: 'Supino Inclinado com Barra', muscle: 'Peitoral', sub: 'Superior (Clavicular)', stimulus: 'Composto', equipment: 'Barra / Banco', pattern: 'press', cues: 'Banco a 30°. Desça a barra até o peito alto mantendo cotovelos em 45–60° e punhos alinhados.', physio: 'Evite inclinação acima de 45°, que transfere excesso de carga para o deltoide anterior.', rest: 135, shortsQuery: 'supino inclinado barra execucao correta shorts' },
+      { id: 'sup_incl_maq', name: 'Supino Inclinado na Máquina', muscle: 'Peitoral', sub: 'Superior (Clavicular)', stimulus: 'Estabilizado', equipment: 'Máquina', pattern: 'press', cues: 'Ajuste o banco para que as alças fiquem na altura da clavícula. Empurre com escápulas firmes no encosto.', physio: 'Alta estabilidade para levar a série próxima à falha sem fadigar estabilizadores.', rest: 105, shortsQuery: 'supino inclinado maquina execucao shorts' },
+      { id: 'crucifixo_incl_halter', name: 'Crucifixo Inclinado com Halteres', muscle: 'Peitoral', sub: 'Superior (Clavicular)', stimulus: 'Alongado', equipment: 'Halteres / Banco', pattern: 'fly', cues: 'Banco a 30°. Abra os braços com cotovelos semiflexionados até sentir alongamento confortável e retorne.', physio: 'Não force além da linha dos ombros para preservar a cápsula anterior.', rest: 75, shortsQuery: 'crucifixo inclinado halteres execucao shorts' },
+      { id: 'crossover_baixa', name: 'Crossover Polia Baixa (Superior)', muscle: 'Peitoral', sub: 'Superior (Clavicular)', stimulus: 'Pico', equipment: 'Polia', pattern: 'fly', cues: 'Polias na altura baixa. Puxe os cabos de baixo para cima e à frente do queixo/peito alto.', physio: 'Tensão contínua na porção clavicular sem estresse de carga axial.', rest: 75, shortsQuery: 'crossover polia baixa peitoral superior shorts' },
+      { id: 'sup_reto_halter', name: 'Supino Reto com Halteres', muscle: 'Peitoral', sub: 'Médio (Esternal)', stimulus: 'Composto', equipment: 'Halteres / Banco', pattern: 'press', cues: 'Escápulas aduzidas, desça os halteres ao lado do peito com punhos neutros e suba sem bater no topo.', physio: 'Liberdade rotacional mais confortável para ombros do que a barra reta.', rest: 120, shortsQuery: 'supino reto halteres execucao correta shorts' },
+      { id: 'sup_reto_smith', name: 'Supino Reto no Smith', muscle: 'Peitoral', sub: 'Médio (Esternal)', stimulus: 'Estabilizado', equipment: 'Smith', pattern: 'press', cues: 'Alinhe o banco para a barra descer na linha inferior do peito. Controle a descida por 2–3s.', physio: 'Ótima opção para progredir carga quando treinar sem parceiro de segurança.', rest: 120, shortsQuery: 'supino reto smith execucao correta shorts' },
+      { id: 'paralelas_peito', name: 'Paralelas com Tronco Inclinado', muscle: 'Peitoral', sub: 'Inferior (Costal)', stimulus: 'Composto', equipment: 'Paralelas / Graviton', pattern: 'press', cues: 'Incline levemente o tronco à frente e abra pouco os cotovelos. Desça com controle até confortável.', physio: 'Se houver desconforto no ombro anterior, reduza a amplitude ou use o Graviton.', rest: 120, shortsQuery: 'paralelas peitoral execucao correta shorts' },
+      { id: 'sup_decl_barra', name: 'Supino Declinado com Barra', muscle: 'Peitoral', sub: 'Inferior (Costal)', stimulus: 'Composto', equipment: 'Barra / Banco', pattern: 'press', cues: 'Banco levemente declinado. Desça controlado até a base do peito e empurre firme.', physio: 'Reduz estresse no deltoide anterior comparada a ângulos muito inclinados.', rest: 120, shortsQuery: 'supino declinado barra execucao shorts' },
+      { id: 'puxada_neutra', name: 'Puxada Frontal Pegada Neutra (Triângulo/V)', muscle: 'Costas', sub: 'Largura (Latíssimo)', stimulus: 'Alongado', equipment: 'Polia', pattern: 'pull_v', cues: 'Pegada neutra (palmas voltadas uma para a outra). Puxe até o esterno deprimindo as escápulas.', physio: 'Pegada geralmente mais confortável para punhos, cotovelos e ombros.', rest: 105, shortsQuery: 'puxada neutra triangulo costas execucao shorts' },
+      { id: 'puxada_supinada', name: 'Puxada Supinada (Palmas para Você)', muscle: 'Costas', sub: 'Largura (Latíssimo)', stimulus: 'Composto', equipment: 'Polia', pattern: 'pull_v', cues: 'Mãos na largura dos ombros com palmas voltadas para você. Puxe os cotovelos para baixo junto ao tronco.', physio: 'Gera excelente extensão de ombro com recrutamento sinergista do bíceps.', rest: 105, shortsQuery: 'puxada supinada costas execucao correta shorts' },
+      { id: 'puxada_articulada', name: 'Puxada na Máquina Articulada', muscle: 'Costas', sub: 'Largura (Latíssimo)', stimulus: 'Estabilizado', equipment: 'Máquina', pattern: 'pull_v', cues: 'Apoie bem as coxas. Tração controlada trazendo os cotovelos junto às costelas.', physio: 'Movimento guiado ótimo para foco unilateral ou bilateral com segurança.', rest: 90, shortsQuery: 'puxada articulada maquina costas shorts' },
+      { id: 'remada_curvada_barra', name: 'Remada Curvada com Barra (Pronada)', muscle: 'Costas', sub: 'Espessura / Meio', stimulus: 'Composto', equipment: 'Barra', pattern: 'pull_h', cues: 'Tronco inclinado ~45°, coluna neutra. Puxe a barra na direção do umbigo/peito inferior.', physio: 'Exige boa estabilidade lombar; se sentir fadiga na coluna, prefira remada apoiada.', rest: 120, shortsQuery: 'remada curvada barra execucao correta shorts' },
+      { id: 'remada_cavalinho', name: 'Remada Cavalinho / Barra T', muscle: 'Costas', sub: 'Espessura / Meio', stimulus: 'Composto', equipment: 'Barra T / Máquina', pattern: 'pull_h', cues: 'Use apoio no peito se disponível. Traga a carga firme até o tronco mantendo pescoço alinhado.', physio: 'Excelente para espessura dorsal e romboides.', rest: 120, shortsQuery: 'remada cavalinho execucao correta shorts' },
+      { id: 'remada_maq_neutra', name: 'Remada Sentada na Máquina (Pegada Neutra)', muscle: 'Costas', sub: 'Espessura / Meio', stimulus: 'Estabilizado', equipment: 'Máquina', pattern: 'pull_h', cues: 'Peito bem encostado. Puxe para trás segurando 1s na contração e controle o retorno.', physio: 'Zero compressão lombar, ideal para progredir carga com segurança.', rest: 90, shortsQuery: 'remada maquina sentada execucao shorts' },
+      { id: 'encolhimento_barra', name: 'Encolhimento com Barra pela Frente', muscle: 'Costas', sub: 'Trapézio Superior', stimulus: 'Composto', equipment: 'Barra', pattern: 'raise', cues: 'Mãos um pouco além da largura dos ombros. Eleve os ombros reto para cima e pause 1s.', physio: 'Não projete a cabeça para frente durante a subida.', rest: 75, shortsQuery: 'encolhimento barra trapezio execucao shorts' },
+      { id: 'encolhimento_maq', name: 'Encolhimento no Smith / Máquina', muscle: 'Costas', sub: 'Trapézio Superior', stimulus: 'Estabilizado', equipment: 'Smith / Máquina', pattern: 'raise', cues: 'Trajetória reta vertical. Eleve os ombros ao máximo e controle toda a descida.', physio: 'Fácil de ajustar carga e manter a postura cervical neutra.', rest: 75, shortsQuery: 'encolhimento smith trapezio execucao shorts' },
+      { id: 'terra_romeno_barra', name: 'Levantamento Terra Romeno / Parcial', muscle: 'Costas', sub: 'Lombar (Eretores)', stimulus: 'Composto', equipment: 'Barra', pattern: 'hinge', cues: 'Coluna travada em posição neutra, desça a barra próxima às coxas até o meio da canela e suba.', physio: 'Ativa fortemente eretores da espinha, glúteos e posteriores sem hiperextensão.', rest: 150, shortsQuery: 'levantamento terra romeno barra execucao shorts' },
+      { id: 'good_morning', name: 'Bom Dia (Good Morning) Leve/Moderado', muscle: 'Costas', sub: 'Lombar (Eretores)', stimulus: 'Alongado', equipment: 'Barra / Polia', pattern: 'hinge', cues: 'Flexione o quadril para trás mantendo joelhos semiflexionados e coluna reta.', physio: 'Use carga moderada e técnica impecável para fortalecer eretores com segurança.', rest: 105, shortsQuery: 'bom dia good morning execucao correta shorts' },
+      { id: 'desenv_barra_sent', name: 'Desenvolvimento Militar Sentado (Barra)', muscle: 'Ombros', sub: 'Anterior (Frontal)', stimulus: 'Composto', equipment: 'Barra / Banco', pattern: 'press', cues: 'Banco a 80–85°. Empurre a barra acima da cabeça mantendo abdômen contraído e costelas baixas.', physio: 'Evite jogar a lombar para trás para compensar a falta de mobilidade torácica.', rest: 135, shortsQuery: 'desenvolvimento militar sentado barra shorts' },
+      { id: 'elev_frontal_halter', name: 'Elevação Frontal com Halteres', muscle: 'Ombros', sub: 'Anterior (Frontal)', stimulus: 'Pico', equipment: 'Halteres', pattern: 'raise', cues: 'Pegada neutra ou pronada. Eleve até a linha dos ombros sem balançar o tronco.', physio: 'Use volume moderado: o deltoide anterior já trabalha muito nos supinos.', rest: 60, shortsQuery: 'elevacao frontal halteres execucao shorts' },
+      { id: 'elev_frontal_cabo', name: 'Elevação Frontal na Polia (Corda/Barra)', muscle: 'Ombros', sub: 'Anterior (Frontal)', stimulus: 'Metabólico', equipment: 'Polia', pattern: 'raise', cues: 'De costas para a polia baixa, eleve à frente mantendo tensão constante.', physio: 'Suaviza o pico articular no início do movimento.', rest: 60, shortsQuery: 'elevacao frontal polia corda shorts' },
+      { id: 'desenv_arnold', name: 'Desenvolvimento Arnold', muscle: 'Ombros', sub: 'Anterior (Frontal)', stimulus: 'Unilateral', equipment: 'Halteres / Banco', pattern: 'press', cues: 'Inicie com palmas voltadas para você e gire para fora ao empurrar acima da cabeça.', physio: 'Recruta deltoide anterior e lateral com boa amplitude.', rest: 105, shortsQuery: 'desenvolvimento arnold halteres execucao shorts' },
+      { id: 'elev_lat_maq', name: 'Elevação Lateral na Máquina', muscle: 'Ombros', sub: 'Lateral (Medial)', stimulus: 'Estabilizado', equipment: 'Máquina', pattern: 'raise', cues: 'Apoie os cotovelos nas almofadas e eleve no plano escapular até a linha dos ombros.', physio: 'Ótima opção para isolar o deltoide medial sem roubar com trapézio.', rest: 60, shortsQuery: 'elevacao lateral maquina execucao shorts' },
+      { id: 'elev_lat_incl', name: 'Elevação Lateral Sentado no Banco Inclinado', muscle: 'Ombros', sub: 'Lateral (Medial)', stimulus: 'Alongado', equipment: 'Halteres / Banco', pattern: 'raise', cues: 'De lado no banco inclinado, eleve o halter com tensão já na parte baixa do arco.', physio: 'Diminui o embalo e aumenta o tempo sob tensão no deltoide lateral.', rest: 60, shortsQuery: 'elevacao lateral banco inclinado shorts' },
+      { id: 'remada_alta_cabo', name: 'Remada Alta Aberta na Polia', muscle: 'Ombros', sub: 'Lateral (Medial)', stimulus: 'Composto', equipment: 'Polia', pattern: 'pull_v', cues: 'Pegada mais aberta que os ombros. Suba os cotovelos até a linha do peito/ombro sem forçar rotação interna.', physio: 'Se sentir pinçamento no ombro, substitua por elevação lateral na polia.', rest: 75, shortsQuery: 'remada alta aberta polia ombro shorts' },
+      { id: 'crucifixo_inv_halter', name: 'Crucifixo Inverso com Halteres (Banco Inclinado)', muscle: 'Ombros', sub: 'Posterior', stimulus: 'Pico', equipment: 'Halteres / Banco', pattern: 'fly', cues: 'Peito apoiado no banco inclinado. Abra os braços pensando em afastar os punhos lateralmente.', physio: 'Apoiar o peito evita sobrecarga lombar e roubo no movimento.', rest: 75, shortsQuery: 'crucifixo inverso halteres banco inclinado shorts' },
+      { id: 'crucifixo_inv_cabo', name: 'Crucifixo Inverso no Cabo (Unilateral)', muscle: 'Ombros', sub: 'Posterior', stimulus: 'Unilateral', equipment: 'Polia', pattern: 'fly', cues: 'Polia na altura dos ombros. Puxe o cabo para trás e para o lado com braço quase estendido.', physio: 'Tensão contínua ideal para deltoide posterior e postura escapular.', rest: 60, shortsQuery: 'crucifixo inverso polia unilateral shorts' },
+      { id: 'rosca_drag', name: 'Drag Curl (Rosca Arrastada)', muscle: 'Bíceps', sub: 'Cabeça Longa', stimulus: 'Pico', equipment: 'Barra / Halteres', pattern: 'curl', cues: 'Puxe os cotovelos para trás enquanto arrasta a barra rente ao corpo até o peito baixo.', physio: 'Isola muito bem o bíceps tirando a ajuda do ombro anterior.', rest: 75, shortsQuery: 'drag curl rosca arrastada biceps shorts' },
+      { id: 'rosca_cabo_frente', name: 'Rosca na Polia com Barra W', muscle: 'Bíceps', sub: 'Cabeça Curta', stimulus: 'Metabólico', equipment: 'Polia', pattern: 'curl', cues: 'Cotovelos fixos ao lado do corpo. Suba com tensão constante e desça em 3 segundos.', physio: 'Curva de resistência mais uniforme do que pesos livres.', rest: 60, shortsQuery: 'rosca polia barra w execucao shorts' },
+      { id: 'rosca_concentrada', name: 'Rosca Concentrada Sentado', muscle: 'Bíceps', sub: 'Cabeça Curta', stimulus: 'Unilateral', equipment: 'Halter', pattern: 'curl', cues: 'Apoie o tríceps na parte interna da coxa e flexione o cotovelo sem mexer o ombro.', physio: 'Pico de contração intenso e correção de assimetrias entre braços.', rest: 60, shortsQuery: 'rosca concentrada sentado execucao shorts' },
+      { id: 'rosca_spider', name: 'Rosca Spider (Banco Inclinado)', muscle: 'Bíceps', sub: 'Cabeça Curta', stimulus: 'Pico', equipment: 'Halteres / Banco', pattern: 'curl', cues: 'Peito apoiado no banco inclinado, braços verticais à frente. Suba até o topo e aperte 1s.', physio: 'Zera o impulso e mantém altíssima tensão na parte contraída.', rest: 75, shortsQuery: 'rosca spider biceps execucao shorts' },
+      { id: 'rosca_alternada', name: 'Rosca Alternada com Halteres', muscle: 'Bíceps', sub: 'Cabeça Longa', stimulus: 'Unilateral', equipment: 'Halteres', pattern: 'curl', cues: 'Suba girando a palma para cima (supinação) e controle bem a descida de cada braço.', physio: 'Permite focar força e controle em um braço por vez.', rest: 75, shortsQuery: 'rosca alternada halteres execucao shorts' },
+      { id: 'rosca_martelo_cabo', name: 'Rosca Martelo na Polia com Corda', muscle: 'Bíceps', sub: 'Braquial / Antebraço', stimulus: 'Metabólico', equipment: 'Polia', pattern: 'curl', cues: 'Pegada neutra na corda, cotovelos parados junto ao tronco. Desça devagar.', physio: 'Excelente para braquial e braquiorradial com zero estresse no punho.', rest: 60, shortsQuery: 'rosca martelo corda polia execucao shorts' },
+      { id: 'rosca_zottman', name: 'Rosca Zottman', muscle: 'Bíceps', sub: 'Braquial / Antebraço', stimulus: 'Composto', equipment: 'Halteres', pattern: 'curl', cues: 'Suba com palmas para cima (supinada), gire no topo e desça com palmas para baixo (pronada).', physio: 'Ótima para fortalecer bíceps, antebraço e estabilidade do cotovelo.', rest: 60, shortsQuery: 'rosca zottman execucao correta shorts' },
+      { id: 'rosca_punho', name: 'Flexão / Rosca de Punho com Halter', muscle: 'Bíceps', sub: 'Braquial / Antebraço', stimulus: 'Pico', equipment: 'Halteres', pattern: 'curl', cues: 'Antebraços apoiados na coxa ou banco. Flexione apenas os punhos com amplitude total.', physio: 'Complemento excelente para pegada firme e saúde dos antebraços.', rest: 45, shortsQuery: 'rosca punho antebraco execucao shorts' },
+      { id: 'triceps_frances_halter', name: 'Tríceps Francês com Halter Sentado', muscle: 'Tríceps', sub: 'Cabeça Longa', stimulus: 'Alongado', equipment: 'Halter / Banco', pattern: 'ext', cues: 'Segure o halter acima da cabeça com as duas mãos. Desça atrás da nuca e estenda firme.', physio: 'Mantenha costelas baixas para não arquear a região lombar.', rest: 75, shortsQuery: 'triceps frances halter sentado shorts' },
+      { id: 'triceps_frances_unilat', name: 'Tríceps Francês Unilateral com Halter', muscle: 'Tríceps', sub: 'Cabeça Longa', stimulus: 'Unilateral', equipment: 'Halter', pattern: 'ext', cues: 'Um braço por vez, mantendo o cotovelo apontado para cima e estável.', physio: 'Corrige diferenças de força entre braço direito e esquerdo.', rest: 60, shortsQuery: 'triceps frances unilateral halter shorts' },
+      { id: 'triceps_katana', name: 'Tríceps Katana na Polia (Cruzado)', muscle: 'Tríceps', sub: 'Cabeça Longa', stimulus: 'Alongado', equipment: 'Polia', pattern: 'ext', cues: 'De costas para duas polias baixas/médias, estenda os braços na diagonal acima da cabeça.', physio: 'Alinha a linha de força perfeitamente com as fibras da cabeça longa.', rest: 75, shortsQuery: 'triceps katana polia execucao shorts' },
+      { id: 'triceps_barra_v', name: 'Tríceps Pulley Barra V / W', muscle: 'Tríceps', sub: 'Cabeça Lateral', stimulus: 'Pico', equipment: 'Polia', pattern: 'ext', cues: 'Mãos inclinadas naturalmente na barra V. Estenda totalmente sem afastar os cotovelos.', physio: 'Reduz tensão no punho em comparação à barra totalmente reta.', rest: 75, shortsQuery: 'triceps pulley barra v execucao shorts' },
+      { id: 'triceps_coice_cabo', name: 'Tríceps Coice na Polia', muscle: 'Tríceps', sub: 'Cabeça Lateral', stimulus: 'Unilateral', equipment: 'Polia', pattern: 'ext', cues: 'Tronco inclinado, cotovelo alto e fixo. Estenda o braço para trás com controle.', physio: 'Muito superior ao coice com halter pois mantém tensão em toda a amplitude.', rest: 60, shortsQuery: 'triceps coice polia execucao shorts' },
+      { id: 'triceps_unilat_cabo', name: 'Tríceps Pulley Unilateral (Pegada Neutra/Supinada)', muscle: 'Tríceps', sub: 'Cabeça Lateral', stimulus: 'Unilateral', equipment: 'Polia', pattern: 'ext', cues: 'Puxe a manopla até estender o cotovelo ao lado do corpo, segure 1s.', physio: 'Excelente para simetria e conexão mente-músculo.', rest: 60, shortsQuery: 'triceps pulley unilateral execucao shorts' },
+      { id: 'sup_fechado_barra', name: 'Supino Fechado com Barra', muscle: 'Tríceps', sub: 'Cabeça Medial', stimulus: 'Composto', equipment: 'Barra / Banco', pattern: 'press', cues: 'Pegada na largura dos ombros, cotovelos próximos às costelas. Empurre forte com tríceps.', physio: 'Exercício rei de força para tríceps e estabilidade do cotovelo.', rest: 120, shortsQuery: 'supino fechado barra triceps execucao shorts' },
+      { id: 'triceps_testa_barra_w', name: 'Tríceps Testa com Barra W', muscle: 'Tríceps', sub: 'Cabeça Medial', stimulus: 'Alongado', equipment: 'Barra W / Banco', pattern: 'ext', cues: 'Desça a barra atrás da linha da testa mantendo os braços levemente inclinados.', physio: 'Pegada W alivia desconfortos no punho e cotovelo.', rest: 90, shortsQuery: 'triceps testa barra w execucao shorts' },
+      { id: 'triceps_banco', name: 'Mergulho no Banco (Tríceps)', muscle: 'Tríceps', sub: 'Cabeça Medial', stimulus: 'Metabólico', equipment: 'Banco / Peso Corporal', pattern: 'press', cues: 'Mãos na borda do banco, corpo próximo. Desça até ~90° no cotovelo e empurre.', physio: 'Não desça excessivamente se sentir desconforto na parte anterior do ombro.', rest: 75, shortsQuery: 'mergulho no banco triceps execucao shorts' },
+      { id: 'agach_livre_barra', name: 'Agachamento Livre com Barra', muscle: 'Quadríceps', sub: 'Vastos', stimulus: 'Composto', equipment: 'Barra / Rack', pattern: 'squat', cues: 'Pés na largura dos ombros, core firme, desça controladamente mantendo joelhos alinhados aos pés.', physio: 'Se tiver sensibilidade lombar, prefira Leg Press, Hack ou Búlgaro.', rest: 180, shortsQuery: 'agachamento livre barra execucao correta shorts' },
+      { id: 'agach_hack', name: 'Agachamento Hack Machine', muscle: 'Quadríceps', sub: 'Vastos', stimulus: 'Estabilizado', equipment: 'Máquina', pattern: 'squat', cues: 'Costas totalmente apoiadas no encosto. Desça profundo sem tirar o quadril do apoio.', physio: 'Permite altíssima hipertrofia de quadríceps com lombar protegida.', rest: 150, shortsQuery: 'agachamento hack machine execucao shorts' },
+      { id: 'agach_smith', name: 'Agachamento no Smith', muscle: 'Quadríceps', sub: 'Vastos', stimulus: 'Estabilizado', equipment: 'Smith', pattern: 'squat', cues: 'Pés levemente à frente da linha da barra para maior ênfase no quadríceps.', physio: 'Ótimo controle de estabilidade e segurança para progredir carga.', rest: 135, shortsQuery: 'agachamento smith execucao correta shorts' },
+      { id: 'agach_frontal', name: 'Agachamento Frontal (Front Squat)', muscle: 'Quadríceps', sub: 'Vastos', stimulus: 'Composto', equipment: 'Barra / Halteres', pattern: 'squat', cues: 'Tronco bem ereto, cotovelos altos. Desça até a máxima mobilidade confortável.', physio: 'Menor torque lombar e grande exigência nos vastos e core.', rest: 150, shortsQuery: 'agachamento frontal execucao correta shorts' },
+      { id: 'leg_press_horiz', name: 'Leg Press Horizontal', muscle: 'Quadríceps', sub: 'Vastos', stimulus: 'Estabilizado', equipment: 'Máquina', pattern: 'squat', cues: 'Pés firmes no meio/baixo da plataforma. Empurre sem travar os joelhos no topo.', physio: 'Confortável e de baixíssimo estresse na coluna lombar.', rest: 120, shortsQuery: 'leg press horizontal execucao correta shorts' },
+      { id: 'leg_press_unilat', name: 'Leg Press 45° Unilateral', muscle: 'Quadríceps', sub: 'Vastos', stimulus: 'Unilateral', equipment: 'Máquina', pattern: 'squat', cues: 'Uma perna de cada vez no centro/baixo da plataforma. Controle bem a descida.', physio: 'Corrige desequilíbrios entre perna direita e esquerda com lombar apoiada.', rest: 105, shortsQuery: 'leg press unilateral execucao shorts' },
+      { id: 'step_up', name: 'Subida no Banco (Step-Up)', muscle: 'Quadríceps', sub: 'Vastos', stimulus: 'Unilateral', equipment: 'Banco / Halteres', pattern: 'lunge', cues: 'Suba empurrando apenas com a perna apoiada no banco (sem dar impulso com a de baixo).', physio: 'Excelente funcionalidade e estabilidade de joelho.', rest: 90, shortsQuery: 'step up subida banco quadriceps shorts' },
+      { id: 'sissy_squat', name: 'Sissy Squat Assistido', muscle: 'Quadríceps', sub: 'Reto Femoral', stimulus: 'Alongado', equipment: 'Apoio / Peso Corporal', pattern: 'ext_leg', cues: 'Segure em um apoio firme, projete os joelhos à frente mantendo o quadril estendido.', physio: 'Grande estímulo em alongamento para o reto femoral; comece sem peso.', rest: 75, shortsQuery: 'sissy squat assistido reto femoral shorts' },
+      { id: 'extensora_unilat', name: 'Cadeira Extensora Unilateral', muscle: 'Quadríceps', sub: 'Reto Femoral', stimulus: 'Unilateral', equipment: 'Máquina', pattern: 'ext_leg', cues: 'Execute uma perna por vez pausando 1s no topo da extensão completa.', physio: 'Ideal para equalizar força e volume entre as coxas.', rest: 75, shortsQuery: 'cadeira extensora unilateral execucao shorts' },
+      { id: 'agach_pistol_box', name: 'Agachamento Unilateral no Banco (Pistol Assistido)', muscle: 'Quadríceps', sub: 'Vastos', stimulus: 'Unilateral', equipment: 'Banco / Peso Corporal', pattern: 'squat', cues: 'Sente-se no banco com uma perna só controlando a descida e suba firme.', physio: 'Ótima progressão de força unilateral e equilíbrio.', rest: 90, shortsQuery: 'agachamento unilateral banco pistol shorts' },
+      { id: 'rdl_barra', name: 'RDL (Levantamento Terra Romeno) com Barra', muscle: 'Posteriores', sub: 'Extensão de Quadril', stimulus: 'Composto', equipment: 'Barra', pattern: 'hinge', cues: 'Barra colada às coxas. Empurre o quadril para trás até sentir alongamento máximo nos posteriores.', physio: 'Mantenha coluna neutra e pause a descida quando o quadril parar de recuar.', rest: 150, shortsQuery: 'rdl levantamento terra romeno barra shorts' },
+      { id: 'stiff_unilat', name: 'Stiff Unilateral com Halter', muscle: 'Posteriores', sub: 'Extensão de Quadril', stimulus: 'Unilateral', equipment: 'Halter', pattern: 'hinge', cues: 'Mão oposta apoiada se quiser estabilidade. Recue o quadril mantendo tronco firme.', physio: 'Excelente para assimetrias e estabilidade pélvica.', rest: 90, shortsQuery: 'stiff unilateral halter execucao shorts' },
+      { id: 'stiff_smith', name: 'Stiff / RDL no Smith', muscle: 'Posteriores', sub: 'Extensão de Quadril', stimulus: 'Estabilizado', equipment: 'Smith', pattern: 'hinge', cues: 'Joelhos semiflexionados fixos, coluna neutra. Controle bem a descida até a canela média.', physio: 'Estabilidade guiada para focar totalmente no alongamento dos posteriores.', rest: 120, shortsQuery: 'stiff smith execucao correta shorts' },
+      { id: 'flexora_em_pe', name: 'Flexora em Pé (Máquina)', muscle: 'Posteriores', sub: 'Flexão de Joelho', stimulus: 'Unilateral', equipment: 'Máquina', pattern: 'curl_leg', cues: 'Quadril encostado no apoio. Flexione o joelho ao máximo sem girar o quadril.', physio: 'Ótimo isolamento unilateral de isquiotibiais.', rest: 75, shortsQuery: 'flexora em pe unilateral execucao shorts' },
+      { id: 'flexao_nordica_ass', name: 'Flexão Nórdica Assistida / Slider', muscle: 'Posteriores', sub: 'Flexão de Joelho', stimulus: 'Alongado', equipment: 'Peso Corporal / Elástico', pattern: 'curl_leg', cues: 'Controle a descida excêntrica o máximo possível mantendo o quadril reto.', physio: 'Padrão ouro da fisioterapia para prevenção de lesões nos isquiotibiais.', rest: 90, shortsQuery: 'flexao nordica assistida posteriores shorts' },
+      { id: 'ponte_posterior', name: 'Ponte de Isquiotibiais (Pés Afastados)', muscle: 'Posteriores', sub: 'Extensão de Quadril', stimulus: 'Metabólico', equipment: 'Colchonete / Banco', pattern: 'hinge', cues: 'Pés apoiados mais à frente no solo ou banco. Eleve o quadril sentindo os posteriores.', physio: 'Alternativa de baixo impacto lombar para ativação intensa.', rest: 60, shortsQuery: 'ponte posteriores coxa execucao shorts' },
+      { id: 'pull_through', name: 'Pull-Through na Polia com Corda', muscle: 'Posteriores', sub: 'Extensão de Quadril', stimulus: 'Metabólico', equipment: 'Polia', pattern: 'hinge', cues: 'De costas para a polia baixa, passe a corda entre as pernas e estenda o quadril firme.', physio: 'Zero compressão na coluna e ótimo aprendizado do padrão de dobradiça.', rest: 75, shortsQuery: 'pull through polia posteriores gluteo shorts' },
+      { id: 'mesa_flex_drop', name: 'Mesa Flexora com Pausa no Pico', muscle: 'Posteriores', sub: 'Flexão de Joelho', stimulus: 'Pico', equipment: 'Máquina', pattern: 'curl_leg', cues: 'Quadril colado no banco. Segure 2s contraído no topo e desça em 3s.', physio: 'Aumenta muito o recrutamento sem precisar de cargas exageradas.', rest: 90, shortsQuery: 'mesa flexora pausa pico execucao shorts' },
+      { id: 'hip_thrust_barra', name: 'Hip Thrust com Barra (Apoio no Banco)', muscle: 'Glúteos', sub: 'Glúteo Máximo', stimulus: 'Composto', equipment: 'Barra / Banco', pattern: 'hinge', cues: 'Escápulas apoiadas no banco, almofada na barra. Suba até o tronco alinhar com as coxas.', physio: 'Olhar à frente e queixo próximo ao peito evitam hiperextensão lombar.', rest: 135, shortsQuery: 'hip thrust barra gluteos execucao shorts' },
+      { id: 'hip_thrust_unilat', name: 'Elevação Pélvica Unilateral', muscle: 'Glúteos', sub: 'Glúteo Máximo', stimulus: 'Unilateral', equipment: 'Banco / Halter', pattern: 'hinge', cues: 'Uma perna apoiada firme no solo. Empurre o quadril para cima mantendo a pelve nivelada.', physio: 'Corrige diferenças de ativação entre glúteo direito e esquerdo.', rest: 90, shortsQuery: 'elevacao pelvica unilateral gluteos shorts' },
+      { id: 'glute_bridge_solo', name: 'Ponte de Glúteo no Solo (Barra/Anilha)', muscle: 'Glúteos', sub: 'Glúteo Máximo', stimulus: 'Pico', equipment: 'Anilha / Barra', pattern: 'hinge', cues: 'Costas totalmente no chão, empurre pelos calcanhares e aperte os glúteos por 2s no alto.', physio: 'Excelente opção confortável para lombar e iniciantes.', rest: 75, shortsQuery: 'ponte gluteo solo execucao correta shorts' },
+      { id: 'coice_maq', name: 'Coice / Glúteo na Máquina', muscle: 'Glúteos', sub: 'Glúteo Máximo', stimulus: 'Estabilizado', equipment: 'Máquina', pattern: 'hinge', cues: 'Tronco apoiado firme, empurre o rolo/plataforma para trás até contração total do glúteo.', physio: 'Não dê tranco com a lombar; foque na extensão do quadril.', rest: 75, shortsQuery: 'gluteo coice maquina execucao shorts' },
+      { id: 'leg_press_alto', name: 'Leg Press 45° (Pés Altos e Afastados)', muscle: 'Glúteos', sub: 'Glúteo Máximo', stimulus: 'Composto', equipment: 'Máquina', pattern: 'squat', cues: 'Pés na parte superior da plataforma, leve rotação externa. Desça profundo com controle.', physio: 'Aumenta a participação de glúteos e posteriores poupando joelhos.', rest: 135, shortsQuery: 'leg press pes altos gluteos execucao shorts' },
+      { id: 'abducao_polia', name: 'Abdução de Quadril na Polia (Lateral)', muscle: 'Glúteos', sub: 'Glúteo Médio / Mínimo', stimulus: 'Unilateral', equipment: 'Polia', pattern: 'abd', cues: 'De lado para a polia baixa, abra a perna lateralmente sem inclinar o tronco.', physio: 'Tensão constante excelente para glúteo médio e estabilidade de quadril.', rest: 60, shortsQuery: 'abducao quadril polia gluteo medio shorts' },
+      { id: 'abducao_incl', name: 'Cadeira Abdutora Inclinada à Frente', muscle: 'Glúteos', sub: 'Glúteo Médio / Mínimo', stimulus: 'Alongado', equipment: 'Máquina', pattern: 'abd', cues: 'Incline o tronco levemente à frente com coluna reta e abra as pernas devagar.', physio: 'Varia o ângulo de recrutamento das fibras do glúteo médio e máximo.', rest: 75, shortsQuery: 'cadeira abdutora inclinada gluteo shorts' },
+      { id: 'caminhada_band', name: 'Caminhada Lateral com Mini-Band (Monster Walk)', muscle: 'Glúteos', sub: 'Glúteo Médio / Mínimo', stimulus: 'Metabólico', equipment: 'Elástico', pattern: 'abd', cues: 'Joelhos semiflexionados, dê passos laterais mantendo tensão constante no elástico.', physio: 'Ótima ativação pré-treino e prevenção de valgo dinâmico do joelho.', rest: 60, shortsQuery: 'caminhada lateral mini band gluteo medio shorts' },
+      { id: 'passada_reversa', name: 'Afundo Reverso com Halteres (Passo para Trás)', muscle: 'Glúteos', sub: 'Glúteo Máximo', stimulus: 'Unilateral', equipment: 'Halteres', pattern: 'lunge', cues: 'Dê um passo controlado para trás, tronco levemente inclinado e empurre com a perna da frente.', physio: 'Mais amigável para os joelhos que o afundo para a frente e recruta muito glúteo.', rest: 90, shortsQuery: 'afundo reverso halteres gluteo execucao shorts' },
+      { id: 'aducao_polia', name: 'Adução de Quadril na Polia (Unilateral)', muscle: 'Adutores', sub: 'Adutor Magno / Longo / Curto', stimulus: 'Unilateral', equipment: 'Polia', pattern: 'abd', cues: 'Tornozeleira presa na polia baixa. Traga a perna para dentro cruzando levemente à frente.', physio: 'Excelente estabilidade interna de coxa e correção de assimetrias.', rest: 60, shortsQuery: 'aducao quadril polia unilateral execucao shorts' },
+      { id: 'agach_sumo_smith', name: 'Agachamento Sumô no Smith', muscle: 'Adutores', sub: 'Adutor Magno / Longo / Curto', stimulus: 'Estabilizado', equipment: 'Smith', pattern: 'squat', cues: 'Base ampla, pés apontando ~30–40° para fora. Desça controladamente mantendo joelhos abertos.', physio: 'Estabilidade guiada com forte ênfase em adutores e glúteos.', rest: 120, shortsQuery: 'agachamento sumo smith execucao shorts' },
+      { id: 'sumo_leg_press', name: 'Leg Press Sumô (Pés Bem Afastados)', muscle: 'Adutores', sub: 'Adutor Magno / Longo / Curto', stimulus: 'Composto', equipment: 'Máquina', pattern: 'squat', cues: 'Pés largos na plataforma com pontas para fora. Controle a descida para proteger joelhos.', physio: 'Permite boa carga para adutores e glúteos sem comprimir a lombar.', rest: 120, shortsQuery: 'leg press sumo adutores execucao shorts' },
+      { id: 'copenhagen_plank', name: 'Prancha Copenhagen (Isometria de Adutores)', muscle: 'Adutores', sub: 'Adutor Magno / Longo / Curto', stimulus: 'Estabilizado', equipment: 'Banco / Peso Corporal', pattern: 'core', cues: 'De lado, apoie a perna de cima no banco e eleve o quadril sustentando a linha reta.', physio: 'Padrão ouro da fisioterapia esportiva para prevenção de lesão na virilha/adutor.', rest: 60, shortsQuery: 'prancha copenhagen adutores execucao shorts' },
+      { id: 'afundo_lateral', name: 'Afundo Lateral (Side Lunge)', muscle: 'Adutores', sub: 'Adutor Magno / Longo / Curto', stimulus: 'Unilateral', equipment: 'Halter / Peso Corporal', pattern: 'lunge', cues: 'Dê um passo largo lateralmente, flexione a perna de apoio mantendo a outra estendida.', physio: 'Trabalha força + mobilidade dinâmica dos adutores.', rest: 75, shortsQuery: 'afundo lateral adutores execucao shorts' },
+      { id: 'aducao_bola', name: 'Isometria de Adutores com Bola/Travesseiro', muscle: 'Adutores', sub: 'Adutor Magno / Longo / Curto', stimulus: 'Metabólico', equipment: 'Colchonete / Bola', pattern: 'abd', cues: 'Deitado com joelhos flexionados, pressione a bola entre as coxas por 5–10s cada repetição.', physio: 'Ótimo reforço articular para iniciantes ou retorno de lesão.', rest: 45, shortsQuery: 'isometria adutores bola execucao shorts' },
+      { id: 'pant_leg_press', name: 'Panturrilha no Leg Press 45°', muscle: 'Panturrilhas', sub: 'Gastrocnêmio (Em pé)', stimulus: 'Alongado', equipment: 'Máquina', pattern: 'calf', cues: 'Pontas dos pés na borda inferior. Desça bem o calcanhar, pause 1–2s e empurre até o máximo.', physio: 'Mantém joelhos estendidos para focar o gastrocnêmio sem peso nos ombros.', rest: 60, shortsQuery: 'panturrilha leg press 45 execucao shorts' },
+      { id: 'pant_smith', name: 'Panturrilha em Pé no Smith (Step)', muscle: 'Panturrilhas', sub: 'Gastrocnêmio (Em pé)', stimulus: 'Composto', equipment: 'Smith / Step', pattern: 'calf', cues: 'Apoie as pontas dos pés em um step sob a barra. Amplitude completa com pausa embaixo.', physio: 'Excelente opção se a academia não tiver máquina de panturrilha em pé.', rest: 60, shortsQuery: 'panturrilha em pe smith step execucao shorts' },
+      { id: 'pant_unilat_halter', name: 'Panturrilha Unilateral no Step (com Halter)', muscle: 'Panturrilhas', sub: 'Gastrocnêmio (Em pé)', stimulus: 'Unilateral', equipment: 'Halter / Step', pattern: 'calf', cues: 'Segure um halter na mão do mesmo lado e apoie a outra mão na parede. Faça 1 pé por vez.', physio: 'Corrige diferenças de força e volume entre as panturrilhas.', rest: 60, shortsQuery: 'panturrilha unilateral step halter shorts' },
+      { id: 'pant_burrinho', name: 'Panturrilha Burrinho (Donkey Calf Raise)', muscle: 'Panturrilhas', sub: 'Gastrocnêmio (Em pé)', stimulus: 'Alongado', equipment: 'Máquina / Banco', pattern: 'calf', cues: 'Tronco flexionado à frente com joelhos estendidos. Pause 2s no alongamento máximo.', physio: 'Ângulo clássico de altíssimo estiramento para o gastrocnêmio.', rest: 60, shortsQuery: 'panturrilha burrinho execucao shorts' },
+      { id: 'pant_sent_unilat', name: 'Panturrilha Sentado Unilateral', muscle: 'Panturrilhas', sub: 'Sóleo (Sentado)', stimulus: 'Unilateral', equipment: 'Máquina / Halter', pattern: 'calf', cues: 'Joelhos a 90°. Trabalhe uma perna por vez com subida firme e descida em 3 segundos.', physio: 'Foca totalmente no sóleo de forma simétrica.', rest: 60, shortsQuery: 'panturrilha sentado unilateral soleo shorts' },
+      { id: 'pant_tibial', name: 'Flexão Dorsiflexora (Tibial Anterior)', muscle: 'Panturrilhas', sub: 'Sóleo (Sentado)', stimulus: 'Metabólico', equipment: 'Peso Corporal / Polia', pattern: 'calf', cues: 'Apoie costas na parede e eleve as pontas dos pés em direção às canelas repetidamente.', physio: 'Equilibra a parte anterior da canela, ótimo para corrida e prevenção de canelite.', rest: 45, shortsQuery: 'exercicio tibial anterior canela shorts' },
+      { id: 'abd_maq', name: 'Abdominal na Máquina (Crunch Guiado)', muscle: 'Core', sub: 'Reto Abdominal', stimulus: 'Estabilizado', equipment: 'Máquina', pattern: 'core', cues: 'Arredonde o tronco aproximando costelas da pelve com expiração forte no pico.', physio: 'Facilita progressão de carga exata no reto abdominal.', rest: 60, shortsQuery: 'abdominal maquina crunch execucao shorts' },
+      { id: 'abd_rodinha', name: 'Roda Abdominal (Ab Wheel)', muscle: 'Core', sub: 'Reto Abdominal', stimulus: 'Alongado', equipment: 'Roda Abdominal', pattern: 'core', cues: 'Joelhos apoiados, glúteos contraídos. Role à frente até onde a lombar não arquear.', physio: 'Intenso para reto abdominal e transverso; comece com amplitude curta.', rest: 75, shortsQuery: 'roda abdominal execucao correta shorts' },
+      { id: 'abd_deadbug', name: 'Dead Bug (Inseto Morto)', muscle: 'Core', sub: 'Transverso', stimulus: 'Estabilizado', equipment: 'Colchonete', pattern: 'core', cues: 'Lombar colada no chão. Estenda braço e perna opostos devagar sem perder contato lombar.', physio: 'Padrão ouro da fisioterapia para controle profundo do transverso.', rest: 60, shortsQuery: 'dead bug core execucao correta shorts' },
+      { id: 'abd_bird_dog', name: 'Bird Dog (Perdigueiro)', muscle: 'Core', sub: 'Transverso', stimulus: 'Unilateral', equipment: 'Colchonete', pattern: 'core', cues: 'Em quatro apoios, estenda braço e perna opostos segurando 2s sem girar o quadril.', physio: 'Estabiliza abdômen profundo e eretores lombares com zero impacto.', rest: 60, shortsQuery: 'bird dog core execucao correta shorts' },
+      { id: 'vacuum_abd', name: 'Stomach Vacuum (Ativação de Transverso)', muscle: 'Core', sub: 'Transverso', stimulus: 'Pico', equipment: 'Peso Corporal', pattern: 'core', cues: 'Expire todo o ar e puxe suavemente a parede abdominal para dentro e para cima por 10–15s.', physio: 'Fortalece o transverso do abdômen (cinturão natural da coluna).', rest: 45, shortsQuery: 'stomach vacuum transverso abdomen shorts' },
+      { id: 'prancha_russa', name: 'Torção Russa Controlada (Russian Twist)', muscle: 'Core', sub: 'Oblíquos', stimulus: 'Metabólico', equipment: 'Peso Corporal / Anilha', pattern: 'core', cues: 'Tronco levemente inclinado com coluna reta. Gire os ombros controladamente de lado a lado.', physio: 'Foque no giro da caixa torácica, não apenas dos braços.', rest: 60, shortsQuery: 'russian twist obliquos execucao shorts' },
+      { id: 'prancha_lateral_din', name: 'Prancha Lateral com Elevação de Quadril', muscle: 'Core', sub: 'Oblíquos', stimulus: 'Unilateral', equipment: 'Colchonete', pattern: 'core', cues: 'Na posição de prancha lateral, toque suavemente o quadril no chão e suba firme.', physio: 'Combina estabilidade lateral com contração dinâmica dos oblíquos.', rest: 60, shortsQuery: 'prancha lateral dinamica obliquos shorts' },
+      { id: 'abd_bicicleta', name: 'Abdominal Bicicleta Controlado', muscle: 'Core', sub: 'Oblíquos', stimulus: 'Metabólico', equipment: 'Colchonete', pattern: 'core', cues: 'Aproxime o ombro (não só o cotovelo) do joelho oposto em ritmo lento e controlado.', physio: 'Recruta reto abdominal e oblíquos em sinergia sem forçar o pescoço.', rest: 60, shortsQuery: 'abdominal bicicleta obliquos execucao shorts' }
+    ];
+
+    const EX_MAP = Object.fromEntries(EXERCISES.map(e => [e.id, e]));
+    // Verified playable YouTube Shorts IDs (real Portuguese trainers)
+    const SHORT_IDS = {
+      sup_incl_halter: 'wkUemXl4vFI',
+      sup_incl_barra: '6jBx5YwAb7E',
+      sup_reto_barra: '50RSzhMG5Hc',
+      puxada_frente: '3qj46qsOgfI',
+      remada_unilat: 'rbBDsGbNsnw',
+      elev_lat_halter: 'yURmeIEl1Fg',
+      desenv_halter: 'DFXtzdXN_iY',
+      rosca_inclinada: '8-JexLgkWPk',
+      triceps_corda: '-9QOMRXUSIg',
+      leg_press_45: 'waAxlYvtCcI',
+      cadeira_extensora: 'u68RNdfZymA',
+      cadeira_flexora: 'c3cng1WqREQ',
+      stiff_halter: '3bFsRPWZMfk'
+    };
+
+    // English ExerciseDB search terms for name compatibility
+    const EXERCISEDB_EN_MAP = {
+      sup_incl_halter: 'dumbbell incline bench press',
+      sup_incl_barra: 'barbell incline bench press',
+      sup_reto_barra: 'barbell bench press',
+      sup_reto_halter: 'dumbbell bench press',
+      sup_declinado: 'dumbbell decline bench press',
+      crossover_alta: 'cable high fly',
+      crucifixo_cabo: 'cable fly',
+      peck_deck: 'lever seated fly',
+      flexao_bracos: 'push-up',
+      puxada_frente: 'cable lat pulldown',
+      puxada_neutra: 'cable close grip front lat pulldown',
+      remada_apoiada: 'chest supported row',
+      remada_unilat: 'dumbbell bent over row',
+      remada_baixa: 'cable seated row',
+      remada_curvada_barra: 'barbell bent over row',
+      encolhimento_halter: 'dumbbell shrug',
+      encolhimento_barra: 'barbell shrug',
+      hiperext_lombar: 'hyperextension',
+      terra_romeno_barra: 'barbell romanian deadlift',
+      elev_lat_halter: 'dumbbell lateral raise',
+      elev_lat_cabo: 'cable one arm lateral raise',
+      desenv_halter: 'dumbbell seated shoulder press',
+      desenv_barra_sent: 'barbell seated overhead press',
+      crucifixo_inv_maq: 'lever reverse fly',
+      face_pull: 'cable face pull',
+      rosca_inclinada: 'dumbbell incline bicep curl',
+      rosca_direta_w: 'ez barbell curl',
+      rosca_scott: 'preacher curl',
+      rosca_martelo: 'dumbbell hammer curl',
+      rosca_inversa: 'ez barbell reverse grip curl',
+      triceps_testa_cabo: 'cable overhead triceps extension',
+      triceps_corda: 'cable triceps pushdown rope',
+      triceps_barra_reta: 'close grip bench press',
+      triceps_testa_halter: 'dumbbell lying triceps extension',
+      leg_press_45: 'sled 45 leg press',
+      agach_goblet: 'dumbbell goblet squat',
+      agach_livre_barra: 'barbell full squat',
+      agach_hack: 'sled hack squat',
+      bulgaro_halter: 'dumbbell single leg split squat',
+      cadeira_extensora: 'lever leg extension',
+      stiff_halter: 'dumbbell stiff leg deadlift',
+      rdl_barra: 'barbell romanian deadlift',
+      mesa_flexora: 'lever lying leg curl',
+      cadeira_flexora: 'lever seated leg curl',
+      elevacao_pelvica: 'barbell glute bridge',
+      hip_thrust_barra: 'barbell hip thrust',
+      cadeira_abdutora: 'lever seated hip abduction',
+      cadeira_adutora: 'lever seated hip adduction',
+      agach_sumo: 'dumbbell sumo squat',
+      pant_em_pe: 'standing calf raise',
+      pant_sentado: 'seated calf raise',
+      abd_polia_ajoelhado: 'cable kneeling crunch',
+      prancha_isometrica: 'front plank',
+      prancha_lateral: 'side plank',
+      woodchopper_polia: 'cable wood chop',
+      pallof_press: 'pallof press',
+      abd_deadbug: 'dead bug'
+    };
+
+    const exerciseDbCache = {};
+
+    const MUSCLE_TILE_STYLE = {
+      'Peitoral': { bg: 'bg-sky-50 border-sky-200 text-sky-700', code: 'PE' },
+      'Costas': { bg: 'bg-indigo-50 border-indigo-200 text-indigo-700', code: 'CO' },
+      'Ombros': { bg: 'bg-amber-50 border-amber-200 text-amber-700', code: 'OM' },
+      'Bíceps': { bg: 'bg-emerald-50 border-emerald-200 text-emerald-700', code: 'BI' },
+      'Tríceps': { bg: 'bg-teal-50 border-teal-200 text-teal-700', code: 'TR' },
+      'Quadríceps': { bg: 'bg-rose-50 border-rose-200 text-rose-700', code: 'QD' },
+      'Posteriores': { bg: 'bg-purple-50 border-purple-200 text-purple-700', code: 'PO' },
+      'Glúteos': { bg: 'bg-pink-50 border-pink-200 text-pink-700', code: 'GL' },
+      'Adutores': { bg: 'bg-fuchsia-50 border-fuchsia-200 text-fuchsia-700', code: 'AD' },
+      'Panturrilhas': { bg: 'bg-orange-50 border-orange-200 text-orange-700', code: 'PA' },
+      'Core': { bg: 'bg-slate-100 border-slate-300 text-slate-700', code: 'CR' }
+    };
+
+    function renderExerciseThumb(ex, sizeClass = 'w-12 h-12') {
+      const vidId = SHORT_IDS[ex.id];
+      if (vidId) {
+        return `<button type="button" onclick="event.stopPropagation(); openShortsOverlay('${ex.id}')" class="relative ${sizeClass} rounded-xl overflow-hidden shrink-0 border border-slate-200 bg-slate-100 group" title="Ver execução de ${escapeHtml(ex.name)}">
+          <img src="https://i.ytimg.com/vi/${vidId}/mqdefault.jpg" alt="${escapeHtml(ex.name)}" class="w-full h-full object-cover group-hover:scale-105 transition" loading="lazy" />
+        </button>`;
+      }
+      const st = MUSCLE_TILE_STYLE[ex.muscle] || { bg: 'bg-slate-100 border-slate-200 text-slate-600', code: 'EX' };
+      return `<button type="button" onclick="event.stopPropagation(); openShortsOverlay('${ex.id}')" class="${sizeClass} rounded-xl shrink-0 border ${st.bg} flex flex-col items-center justify-center font-extrabold leading-none hover:brightness-95 transition" title="Ver execução de ${escapeHtml(ex.name)}">
+        <span class="text-[11px] tracking-tight">${st.code}</span>
+        <span class="text-[7px] font-semibold opacity-70 mt-0.5 uppercase">${(ex.stimulus || '').slice(0, 5)}</span>
+      </button>`;
+    }
+
+
+
+    // =========================================================================
+    // STATE MANAGEMENT & PERSISTENCE
+    // =========================================================================
+    const STORAGE_KEY = 'gym4me_state_v1';
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      return null;
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {}
+    }
+
+    // Build initial science-based program
+    function getRepsScheme(goal, stimulus) {
+      if (goal === 'Força') return stimulus === 'Composto' ? '4-6' : '6-8';
+      if (goal === 'Resistência') return stimulus === 'Composto' ? '12-15' : '15-20';
+      if (goal === 'Saúde Articular') return '10-15';
+      // Hipertrofia
+      return stimulus === 'Composto' ? '6-10' : (stimulus === 'Metabólico' || stimulus === 'Pico' ? '12-15' : '8-12');
+    }
+
+    function getRirTarget(level, goal) {
+      if (goal === 'Saúde Articular') return 'RIR 2-3';
+      if (level === 'Iniciante') return 'RIR 2-3';
+      if (level === 'Avançado') return 'RIR 0-2';
+      return 'RIR 1-2';
+    }
+
+    function getSetsForLevel(level, isPrimary) {
+      if (level === 'Iniciante') return isPrimary ? 3 : 2;
+      if (level === 'Avançado') return isPrimary ? 4 : 3;
+      return isPrimary ? 3 : 3;
+    }
+
+    function pickExercise(preferredIds, muscle, excludedSet, usedInWorkoutSet) {
+      for (const id of preferredIds) {
+        if (!excludedSet.has(id) && !usedInWorkoutSet.has(id) && EX_MAP[id]) return id;
+      }
+      // Fallback: same muscle group, not excluded, not used
+      const alt = EXERCISES.find(e => e.muscle === muscle && !excludedSet.has(e.id) && !usedInWorkoutSet.has(e.id));
+      if (alt) return alt.id;
+      // Last resort: same muscle, not excluded
+      const alt2 = EXERCISES.find(e => e.muscle === muscle && !excludedSet.has(e.id));
+      return alt2 ? alt2.id : preferredIds[0];
+    }
+
+    function generateProgram(profile, excludedIds = []) {
+      const excludedSet = new Set(excludedIds);
+      const { days, level, goal } = profile;
+      const splitType = profile.splitType || 'auto';
+      const rir = getRirTarget(level, goal);
+
+      function buildWorkout(code, title, subtitle, slots) {
+        const used = new Set();
+        const items = [];
+        for (const slot of slots) {
+          const id = pickExercise(slot.prefs, slot.muscle, excludedSet, used);
+          if (!id) continue;
+          used.add(id);
+          const ex = EX_MAP[id];
+          items.push({
+            uid: code + '_' + id + '_' + Math.random().toString(36).slice(2, 6),
+            exerciseId: id,
+            sets: slot.sets || getSetsForLevel(level, slot.primary),
+            reps: getRepsScheme(goal, ex.stimulus),
+            rir: rir,
+            note: slot.note || ''
+          });
+        }
+        return { code, title, subtitle, items };
+      }
+
+      // === FULL BODY A/B (2 treinos em rodízio — 100% das porções cobertas!) ===
+      const slotsFullA = [
+        { muscle: 'Peitoral', prefs: ['sup_incl_halter', 'sup_maq_art', 'sup_reto_barra'], primary: true },
+        { muscle: 'Costas', prefs: ['puxada_frente', 'barra_fixa_grav', 'pulldown_corda'], primary: true },
+        { muscle: 'Costas', prefs: ['encolhimento_halter', 'remada_apoiada'], primary: false },
+        { muscle: 'Ombros', prefs: ['elev_lat_cabo', 'elev_lat_halter'], primary: false },
+        { muscle: 'Bíceps', prefs: ['rosca_inclinada', 'rosca_bayesian'], primary: false },
+        { muscle: 'Tríceps', prefs: ['triceps_testa_cabo', 'triceps_testa_halter'], primary: false },
+        { muscle: 'Quadríceps', prefs: ['leg_press_45', 'agach_goblet'], primary: true },
+        { muscle: 'Quadríceps', prefs: ['cadeira_extensora', 'bulgaro_halter'], primary: false },
+        { muscle: 'Posteriores', prefs: ['cadeira_flexora', 'mesa_flexora'], primary: false },
+        { muscle: 'Adutores', prefs: ['agach_sumo', 'cadeira_adutora'], primary: false },
+        { muscle: 'Panturrilhas', prefs: ['pant_em_pe'], primary: false },
+        { muscle: 'Core', prefs: ['abd_polia_ajoelhado', 'abd_infra_banco'], primary: false }
+      ];
+
+      const slotsFullB = [
+        { muscle: 'Costas', prefs: ['remada_apoiada', 'remada_unilat', 'remada_baixa'], primary: true },
+        { muscle: 'Peitoral', prefs: ['sup_reto_barra', 'sup_maq_art', 'flexao_bracos'], primary: true },
+        { muscle: 'Peitoral', prefs: ['crossover_alta', 'sup_declinado'], primary: false },
+        { muscle: 'Costas', prefs: ['hiperext_lombar'], primary: false },
+        { muscle: 'Ombros', prefs: ['desenv_halter', 'desenv_maq'], primary: false },
+        { muscle: 'Ombros', prefs: ['face_pull', 'crucifixo_inv_maq'], primary: false },
+        { muscle: 'Bíceps', prefs: ['rosca_scott', 'rosca_direta_w'], primary: false },
+        { muscle: 'Bíceps', prefs: ['rosca_martelo', 'rosca_inversa'], primary: false },
+        { muscle: 'Tríceps', prefs: ['triceps_corda', 'triceps_barra_reta'], primary: false },
+        { muscle: 'Posteriores', prefs: ['stiff_halter'], primary: true },
+        { muscle: 'Glúteos', prefs: ['elevacao_pelvica', 'ext_quadril_polia'], primary: false },
+        { muscle: 'Glúteos', prefs: ['cadeira_abdutora'], primary: false },
+        { muscle: 'Panturrilhas', prefs: ['pant_sentado'], primary: false },
+        { muscle: 'Core', prefs: ['woodchopper_polia', 'prancha_lateral'], primary: false },
+        { muscle: 'Core', prefs: ['prancha_isometrica'], primary: false }
+      ];
+
+      // === UPPER / LOWER A/B/C/D (equilíbrio total — 11/11 grupos completos!) ===
+      const slotsUpperA = [
+        { muscle: 'Peitoral', prefs: ['sup_incl_halter', 'sup_maq_art'], primary: true },
+        { muscle: 'Costas', prefs: ['puxada_frente', 'barra_fixa_grav'], primary: true },
+        { muscle: 'Peitoral', prefs: ['crossover_alta', 'sup_declinado', 'crucifixo_cabo'], primary: false },
+        { muscle: 'Costas', prefs: ['remada_apoiada', 'remada_baixa'], primary: false },
+        { muscle: 'Ombros', prefs: ['elev_lat_cabo', 'elev_lat_halter'], primary: false },
+        { muscle: 'Bíceps', prefs: ['rosca_inclinada', 'rosca_bayesian'], primary: false },
+        { muscle: 'Tríceps', prefs: ['triceps_testa_cabo', 'triceps_testa_halter'], primary: false },
+        { muscle: 'Tríceps', prefs: ['triceps_corda'], primary: false }
+      ];
+
+      const slotsLowerA = [
+        { muscle: 'Quadríceps', prefs: ['leg_press_45', 'agach_goblet'], primary: true },
+        { muscle: 'Posteriores', prefs: ['cadeira_flexora', 'mesa_flexora'], primary: true },
+        { muscle: 'Quadríceps', prefs: ['cadeira_extensora', 'bulgaro_halter'], primary: false },
+        { muscle: 'Glúteos', prefs: ['elevacao_pelvica', 'ext_quadril_polia'], primary: false },
+        { muscle: 'Adutores', prefs: ['agach_sumo', 'cadeira_adutora'], primary: false },
+        { muscle: 'Panturrilhas', prefs: ['pant_em_pe'], primary: false },
+        { muscle: 'Core', prefs: ['abd_polia_ajoelhado', 'abd_infra_banco'], primary: false }
+      ];
+
+      const slotsUpperB = [
+        { muscle: 'Costas', prefs: ['remada_unilat', 'remada_baixa'], primary: true },
+        { muscle: 'Peitoral', prefs: ['sup_reto_barra', 'sup_maq_art'], primary: true },
+        { muscle: 'Costas', prefs: ['encolhimento_halter'], primary: false },
+        { muscle: 'Costas', prefs: ['hiperext_lombar'], primary: false },
+        { muscle: 'Ombros', prefs: ['desenv_halter', 'desenv_maq'], primary: false },
+        { muscle: 'Ombros', prefs: ['face_pull', 'crucifixo_inv_maq'], primary: false },
+        { muscle: 'Bíceps', prefs: ['rosca_scott', 'rosca_direta_w'], primary: false },
+        { muscle: 'Bíceps', prefs: ['rosca_martelo', 'rosca_inversa'], primary: false },
+        { muscle: 'Tríceps', prefs: ['triceps_barra_reta', 'triceps_mergulho_maq'], primary: false }
+      ];
+
+      const slotsLowerB = [
+        { muscle: 'Posteriores', prefs: ['stiff_halter'], primary: true },
+        { muscle: 'Quadríceps', prefs: ['agach_goblet', 'bulgaro_halter'], primary: true },
+        { muscle: 'Posteriores', prefs: ['mesa_flexora', 'flexora_unilat'], primary: false },
+        { muscle: 'Glúteos', prefs: ['cadeira_abdutora'], primary: false },
+        { muscle: 'Adutores', prefs: ['cadeira_adutora', 'agach_sumo'], primary: false },
+        { muscle: 'Panturrilhas', prefs: ['pant_sentado'], primary: false },
+        { muscle: 'Core', prefs: ['woodchopper_polia', 'prancha_lateral'], primary: false },
+        { muscle: 'Core', prefs: ['prancha_isometrica'], primary: false }
+      ];
+
+      // === PUSH / PULL / LEGS (ABC — 100% das porções cobertas!) ===
+      const slotsPush = [
+        { muscle: 'Peitoral', prefs: ['sup_incl_halter'], primary: true },
+        { muscle: 'Peitoral', prefs: ['sup_reto_barra', 'sup_maq_art'], primary: false },
+        { muscle: 'Peitoral', prefs: ['crossover_alta', 'sup_declinado'], primary: false },
+        { muscle: 'Ombros', prefs: ['desenv_halter', 'desenv_maq'], primary: true },
+        { muscle: 'Ombros', prefs: ['elev_lat_cabo', 'elev_lat_halter'], primary: false },
+        { muscle: 'Tríceps', prefs: ['triceps_testa_cabo', 'triceps_testa_halter'], primary: false },
+        { muscle: 'Tríceps', prefs: ['triceps_corda'], primary: false },
+        { muscle: 'Tríceps', prefs: ['triceps_barra_reta', 'triceps_mergulho_maq'], primary: false }
+      ];
+
+      const slotsPull = [
+        { muscle: 'Costas', prefs: ['puxada_frente', 'barra_fixa_grav'], primary: true },
+        { muscle: 'Costas', prefs: ['remada_apoiada', 'remada_unilat'], primary: true },
+        { muscle: 'Costas', prefs: ['encolhimento_halter'], primary: false },
+        { muscle: 'Costas', prefs: ['hiperext_lombar'], primary: false },
+        { muscle: 'Ombros', prefs: ['face_pull', 'crucifixo_inv_maq'], primary: false },
+        { muscle: 'Bíceps', prefs: ['rosca_inclinada', 'rosca_bayesian'], primary: false },
+        { muscle: 'Bíceps', prefs: ['rosca_scott', 'rosca_direta_w'], primary: false },
+        { muscle: 'Bíceps', prefs: ['rosca_martelo', 'rosca_inversa'], primary: false }
+      ];
+
+      const slotsLegs = [
+        { muscle: 'Quadríceps', prefs: ['leg_press_45', 'agach_goblet'], primary: true },
+        { muscle: 'Posteriores', prefs: ['stiff_halter'], primary: true },
+        { muscle: 'Quadríceps', prefs: ['cadeira_extensora'], primary: false },
+        { muscle: 'Posteriores', prefs: ['cadeira_flexora', 'mesa_flexora'], primary: false },
+        { muscle: 'Glúteos', prefs: ['elevacao_pelvica'], primary: false },
+        { muscle: 'Glúteos', prefs: ['cadeira_abdutora'], primary: false },
+        { muscle: 'Adutores', prefs: ['agach_sumo', 'cadeira_adutora'], primary: false },
+        { muscle: 'Panturrilhas', prefs: ['pant_em_pe'], primary: false },
+        { muscle: 'Panturrilhas', prefs: ['pant_sentado'], primary: false },
+        { muscle: 'Core', prefs: ['abd_polia_ajoelhado'], primary: false },
+        { muscle: 'Core', prefs: ['woodchopper_polia', 'prancha_lateral'], primary: false },
+        { muscle: 'Core', prefs: ['prancha_isometrica'], primary: false }
+      ];
+
+      // Determine effective split type (never lock 4x/week to 4 workouts!)
+      let eff = splitType;
+      if (eff === 'auto') {
+        if (days <= 2) eff = 'AB';
+        else if (days === 3 || days === 6) eff = 'ABC';
+        else eff = 'ABCD';
+      }
+
+      let workouts = [];
+      let splitName = '';
+
+      if (eff === 'AB') {
+        splitName = `Full Body A/B (rodízio ${days}x/sem)`;
+        workouts = [
+          buildWorkout('A', 'Full Body A', 'Peito sup., largura, trapézio, ombro lat., bíceps longa, tríceps longa, quadríceps, adutores', slotsFullA),
+          buildWorkout('B', 'Full Body B', 'Peito méd./inf., espessura, lombar, ombro ant./post., bíceps curta/braquial, posterior, glúteos, sóleo', slotsFullB)
+        ];
+      } else if (eff === 'ABC') {
+        splitName = `Push / Pull / Legs (rodízio ${days}x/sem)`;
+        workouts = [
+          buildWorkout('A', 'Push (Empurrar)', 'Peitoral (3 porções), ombro ant./lat. e tríceps (3 cabeças)', slotsPush),
+          buildWorkout('B', 'Pull (Puxar)', 'Costas (4 porções), ombro posterior e bíceps (3 porções)', slotsPull),
+          buildWorkout('C', 'Legs & Core', 'Quadríceps, posteriores, glúteos, adutores, panturrilhas e core', slotsLegs)
+        ];
+      } else {
+        splitName = `Upper / Lower A/B/C/D (${days}x/sem)`;
+        workouts = [
+          buildWorkout('A', 'Upper A (Superior)', 'Peito sup./inf., largura, espessura, ombro lat., bíceps longa e tríceps longa/lat.', slotsUpperA),
+          buildWorkout('B', 'Lower A (Inferior)', 'Vastos, reto femoral, flexão de joelho, glúteo máx., adutores e gastrocnêmio', slotsLowerA),
+          buildWorkout('C', 'Upper B (Superior)', 'Espessura, peito médio, trapézio, lombar, ombro ant./post., bíceps curta/braquial e tríceps medial', slotsUpperB),
+          buildWorkout('D', 'Lower B (Inferior)', 'Extensão de quadril, vastos, glúteo méd., adutores, sóleo, oblíquos e transverso', slotsLowerB)
+        ];
+      }
+
+      return {
+        id: 'prog_' + Date.now(),
+        version: 2,
+        createdAt: new Date().toISOString(),
+        splitName,
+        profile: { ...profile, splitType: eff },
+        workouts,
+        completedInCycle: []
+      };
+    }
+
+    function createDefaultState() {
+      const profile = { days: 4, level: 'Intermediário', goal: 'Hipertrofia', splitType: 'auto' };
+      return {
+        activeTab: 'hoje',
+        profile,
+        program: generateProgram(profile, []),
+        weights: {}, // exerciseId -> number (kg)
+        activeWorkoutChecks: {}, // uid -> array of booleans for sets
+        history: [], // [{ id, date, code, title, programId, totalVolume, setsCompleted, exercises: [...] }]
+        excludedExercises: [], // [{ id, name, reason, date }]
+        apiKey: '',
+        chat: [
+          {
+            role: 'coach',
+            text: 'Olá! Sou o Coach do Gym4Me. Montei um programa inicial Upper/Lower (4 dias/semana, Intermediário, Hipertrofia) cobrindo todos os grupos musculares com estímulos variados. Você pode me pedir para refazer o programa, trocar um exercício, adicionar ou remover itens, ou ajustar sua estratégia!'
+          }
+        ]
+      };
+    }
+
+    let state = loadState() || createDefaultState();
+    let timerInterval = null;
+    let timerSeconds = 0;
+    let evolutionChart = null;
+    let volumeChart = null;
+    let currentShortsExId = null;
+
+    // Ensure integrity after load
+    if (!state.program || !state.program.workouts || !state.program.workouts.length || state.program.version !== 2) {
+      const prof = state.profile || { days: 4, level: 'Intermediário', goal: 'Hipertrofia', splitType: 'auto' };
+      const excl = (state.excludedExercises || []).map(x => x.id);
+      state.program = generateProgram(prof, excl);
+      saveState();
+    }
+    if (!Array.isArray(state.excludedExercises)) state.excludedExercises = [];
+    if (!Array.isArray(state.history)) state.history = [];
+    if (!state.weights) state.weights = {};
+    if (!state.activeWorkoutChecks) state.activeWorkoutChecks = {};
+    if (!Array.isArray(state.program.completedInCycle)) state.program.completedInCycle = [];
+
+    // =========================================================================
+    // HELPERS
+    // =========================================================================
+    function showToast(msg, type = 'info') {
+      const root = document.getElementById('toast-container');
+      const colors = type === 'success'
+        ? 'bg-emerald-700 text-white'
+        : type === 'warning'
+        ? 'bg-amber-600 text-white'
+        : type === 'error'
+        ? 'bg-rose-600 text-white'
+        : 'bg-slate-900 text-white';
+      const el = document.createElement('div');
+      el.className = `${colors} px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold text-center animate-in`;
+      el.textContent = msg;
+      root.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.25s'; setTimeout(() => el.remove(), 250); }, 2600);
+    }
+
+    function getNextPendingWorkout() {
+      const done = new Set(state.program.completedInCycle || []);
+      const next = state.program.workouts.find(w => !done.has(w.code));
+      return next || state.program.workouts[0];
+    }
+
+    function getWeight(exId) {
+      const v = state.weights[exId];
+      return (v !== undefined && v !== null && v !== '') ? v : '';
+    }
+
+    function setWeight(exId, val) {
+      const num = val === '' ? '' : Number(val);
+      if (val === '' || (!Number.isNaN(num) && num >= 0)) {
+        state.weights[exId] = val === '' ? '' : num;
+        saveState();
+      }
+    }
+
+    function updateHeader() {
+      const p = state.program.profile;
+      document.getElementById('header-subtitle').textContent = `${p.level} · ${p.goal} · ${p.days}x/sem`;
+    }
+
+    function updateNav() {
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const isActive = btn.dataset.tab === state.activeTab;
+        btn.className = isActive
+          ? 'nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition bg-brand-50 text-brand-700'
+          : 'nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition text-slate-400 hover:text-slate-700';
+      });
+    }
+
+    function switchTab(tab) {
+      state.activeTab = tab;
+      saveState();
+      render();
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+
+    function stimulusBadge(stimulus) {
+      const meta = STIMULUS_META[stimulus] || { color: 'bg-slate-100 text-slate-600 border-slate-200' };
+      return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${meta.color}">${stimulus}</span>`;
+    }
+
+    // Minimalist SVG movement guide for quick execution visual
+    function getPoseSVG(pattern, dark = false) {
+      const stroke = dark ? '#14B8A6' : '#0D9488';
+      const body = dark ? '#E2E8F0' : '#334155';
+      const bar = dark ? '#94A3B8' : '#64748B';
+      const paths = {
+        press: `<line x1="20" y1="68" x2="100" y2="68" stroke="${bar}" stroke-width="5" stroke-linecap="round"/><g class="pose-anim"><line x1="30" y1="42" x2="90" y2="42" stroke="${stroke}" stroke-width="5" stroke-linecap="round"/><circle cx="30" cy="42" r="7" fill="${stroke}"/><circle cx="90" cy="42" r="7" fill="${stroke}"/><line x1="45" y1="68" x2="45" y2="42" stroke="${body}" stroke-width="4" stroke-linecap="round"/><line x1="75" y1="68" x2="75" y2="42" stroke="${body}" stroke-width="4" stroke-linecap="round"/></g>`,
+        pull_v: `<line x1="22" y1="22" x2="98" y2="22" stroke="${bar}" stroke-width="4" stroke-linecap="round"/><g class="pose-anim"><line x1="34" y1="38" x2="86" y2="38" stroke="${stroke}" stroke-width="5" stroke-linecap="round"/><line x1="60" y1="22" x2="60" y2="38" stroke="${bar}" stroke-width="2" stroke-dasharray="3 3"/><circle cx="60" cy="56" r="8" fill="${body}"/><line x1="60" y1="64" x2="60" y2="86" stroke="${body}" stroke-width="5" stroke-linecap="round"/><line x1="38" y1="38" x2="54" y2="64" stroke="${body}" stroke-width="4" stroke-linecap="round"/><line x1="82" y1="38" x2="66" y2="64" stroke="${body}" stroke-width="4" stroke-linecap="round"/></g>`,
+        pull_h: `<line x1="20" y1="50" x2="36" y2="50" stroke="${bar}" stroke-width="4"/><g class="pose-anim"><line x1="36" y1="50" x2="62" y2="50" stroke="${stroke}" stroke-width="4" stroke-linecap="round"/><circle cx="72" cy="36" r="8" fill="${body}"/><line x1="72" y1="44" x2="72" y2="76" stroke="${body}" stroke-width="5" stroke-linecap="round"/><line x1="72" y1="52" x2="54" y2="50" stroke="${stroke}" stroke-width="4" stroke-linecap="round"/></g>`,
+        fly: `<g class="pose-anim"><path d="M26 50 Q60 28 94 50" fill="none" stroke="${stroke}" stroke-width="3" stroke-dasharray="4 3"/><circle cx="28" cy="52" r="6" fill="${stroke}"/><circle cx="92" cy="52" r="6" fill="${stroke}"/><circle cx="60" cy="36" r="7" fill="${body}"/><line x1="60" y1="43" x2="60" y2="74" stroke="${body}" stroke-width="5" stroke-linecap="round"/><line x1="28" y1="52" x2="60" y2="48" stroke="${body}" stroke-width="4" stroke-linecap="round"/><line x1="92" y1="52" x2="60" y2="48" stroke="${body}" stroke-width="4" stroke-linecap="round"/></g>`,
+        raise: `<circle cx="60" cy="30" r="8" fill="${body}"/><line x1="60" y1="38" x2="60" y2="82" stroke="${body}" stroke-width="5" stroke-linecap="round"/><g class="pose-anim"><line x1="60" y1="46" x2="26" y2="42" stroke="${body}" stroke-width="4" stroke-linecap="round"/><line x1="60" y1="46" x2="94" y2="42" stroke="${body}" stroke-width="4" stroke-linecap="round"/><circle cx="24" cy="42" r="6" fill="${stroke}"/><circle cx="96" cy="42" r="6" fill="${stroke}"/></g>`,
+        curl: `<circle cx="52" cy="26" r="8" fill="${body}"/><line x1="52" y1="34" x2="52" y2="78" stroke="${body}" stroke-width="5" stroke-linecap="round"/><g class="pose-anim"><line x1="52" y1="46" x2="64" y2="62" stroke="${body}" stroke-width="4" stroke-linecap="round"/><line x1="64" y1="62" x2="82" y2="42" stroke="${stroke}" stroke-width="4" stroke-linecap="round"/><circle cx="84" cy="40" r="6" fill="${stroke}"/></g>`,
+        ext: `<circle cx="52" cy="28" r="8" fill="${body}"/><line x1="52" y1="36" x2="52" y2="78" stroke="${body}" stroke-width="5" stroke-linecap="round"/><g class="pose-anim"><line x1="52" y1="44" x2="72" y2="38" stroke="${body}" stroke-width="4" stroke-linecap="round"/><line x1="72" y1="38" x2="92" y2="62" stroke="${stroke}" stroke-width="4" stroke-linecap="round"/><circle cx="93" cy="64" r="6" fill="${stroke}"/></g>`,
+        squat: `<g class="pose-anim"><circle cx="60" cy="26" r="8" fill="${body}"/><line x1="60" y1="34" x2="52" y2="56" stroke="${body}" stroke-width="5" stroke-linecap="round"/><line x1="52" y1="56" x2="72" y2="68" stroke="${stroke}" stroke-width="5" stroke-linecap="round"/><line x1="72" y1="68" x2="66" y2="86" stroke="${stroke}" stroke-width="5" stroke-linecap="round"/></g>`,
+        lunge: `<g class="pose-anim"><circle cx="60" cy="24" r="7" fill="${body}"/><line x1="60" y1="31" x2="60" y2="56" stroke="${body}" stroke-width="5" stroke-linecap="round"/><line x1="60" y1="56" x2="84" y2="62" stroke="${stroke}" stroke-width="5" stroke-linecap="round"/><line x1="84" y1="62" x2="84" y2="84" stroke="${stroke}" stroke-width="5" stroke-linecap="round"/><line x1="60" y1="56" x2="36" y2="70" stroke="${body}" stroke-width="4" stroke-linecap="round"/><line x1="36" y1="70" x2="28" y2="84" stroke="${body}" stroke-width="4" stroke-linecap="round"/></g>`,
+        hinge: `<g class="pose-anim"><circle cx="80" cy="36" r="7" fill="${body}"/><line x1="74" y1="42" x2="46" y2="52" stroke="${body}" stroke-width="5" stroke-linecap="round"/><line x1="46" y1="52" x2="52" y2="84" stroke="${stroke}" stroke-width="5" stroke-linecap="round"/><line x1="72" y1="44" x2="72" y2="74" stroke="${stroke}" stroke-width="4" stroke-linecap="round"/><circle cx="72" cy="76" r="6" fill="${stroke}"/></g>`,
+        ext_leg: `<line x1="28" y1="58" x2="62" y2="58" stroke="${bar}" stroke-width="5" stroke-linecap="round"/><circle cx="40" cy="26" r="7" fill="${body}"/><line x1="40" y1="33" x2="40" y2="58" stroke="${body}" stroke-width="5" stroke-linecap="round"/><g class="pose-anim"><line x1="60" y1="58" x2="90" y2="48" stroke="${stroke}" stroke-width="5" stroke-linecap="round"/><circle cx="92" cy="47" r="5" fill="${stroke}"/></g>`,
+        curl_leg: `<line x1="20" y1="56" x2="88" y2="56" stroke="${bar}" stroke-width="5" stroke-linecap="round"/><g class="pose-anim"><line x1="56" y1="56" x2="84" y2="34" stroke="${stroke}" stroke-width="5" stroke-linecap="round"/><circle cx="86" cy="32" r="5" fill="${stroke}"/></g>`,
+        calf: `<line x1="24" y1="82" x2="96" y2="82" stroke="${bar}" stroke-width="4" stroke-linecap="round"/><g class="pose-anim"><line x1="60" y1="24" x2="60" y2="66" stroke="${body}" stroke-width="6" stroke-linecap="round"/><path d="M60 66 L76 74 L84 74" fill="none" stroke="${stroke}" stroke-width="5" stroke-linecap="round"/></g>`,
+        core: `<line x1="18" y1="74" x2="102" y2="74" stroke="${bar}" stroke-width="3" stroke-linecap="round"/><g class="pose-anim"><circle cx="30" cy="52" r="7" fill="${body}"/><line x1="36" y1="56" x2="92" y2="64" stroke="${stroke}" stroke-width="6" stroke-linecap="round"/><line x1="36" y1="56" x2="36" y2="74" stroke="${body}" stroke-width="4" stroke-linecap="round"/></g>`,
+        abd: `<circle cx="60" cy="30" r="7" fill="${body}"/><g class="pose-anim"><line x1="60" y1="54" x2="26" y2="68" stroke="${stroke}" stroke-width="5" stroke-linecap="round"/><line x1="60" y1="54" x2="94" y2="68" stroke="${stroke}" stroke-width="5" stroke-linecap="round"/></g>`
+      };
+      return `<svg viewBox="0 0 120 96" class="w-full h-full" xmlns="http://www.w3.org/2000/svg">${paths[pattern] || paths.press}</svg>`;
+    }
+
+    // =========================================================================
+    // REST TIMER
+    // =========================================================================
+    function formatTime(sec) {
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function startTimer(seconds) {
+      if (timerInterval) clearInterval(timerInterval);
+      timerSeconds = seconds;
+      document.getElementById('timer-drawer').classList.remove('hidden');
+      document.getElementById('btn-timer-pill').classList.remove('hidden');
+      updateTimerUI();
+      timerInterval = setInterval(() => {
+        timerSeconds--;
+        if (timerSeconds <= 0) {
+          stopTimer();
+          showToast('Descanso concluído! Bora para a próxima série 💪', 'success');
+          return;
+        }
+        updateTimerUI();
+      }, 1000);
+    }
+
+    function updateTimerUI() {
+      const txt = formatTime(Math.max(0, timerSeconds));
+      document.getElementById('timer-display').textContent = txt;
+      document.getElementById('timer-pill-text').textContent = txt;
+    }
+
+    function adjustTimer(delta) {
+      timerSeconds = Math.max(5, timerSeconds + delta);
+      updateTimerUI();
+    }
+
+    function stopTimer() {
+      if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+      document.getElementById('timer-drawer').classList.add('hidden');
+      document.getElementById('btn-timer-pill').classList.add('hidden');
+    }
+
+    function toggleTimerDrawer() {
+      document.getElementById('timer-drawer').classList.toggle('hidden');
+    }
+
+    // =========================================================================
+    // VIEW: HOJE (Active Workout Execution)
+    // =========================================================================
+    function renderHoje() {
+      const workout = getNextPendingWorkout();
+      const doneCodes = new Set(state.program.completedInCycle || []);
+      const totalSets = workout.items.reduce((acc, it) => acc + it.sets, 0);
+      let checkedSets = 0;
+      workout.items.forEach(it => {
+        const arr = state.activeWorkoutChecks[it.uid] || [];
+        checkedSets += arr.filter(Boolean).length;
+      });
+      const pct = totalSets ? Math.round((checkedSets / totalSets) * 100) : 0;
+
+      const workoutSelector = state.program.workouts.map(w => {
+        const isCurrent = w.code === workout.code;
+        const isDone = doneCodes.has(w.code);
+        return `
+          <button onclick="selectActiveWorkout('${w.code}')" class="shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 ${
+            isCurrent
+              ? 'bg-brand-600 text-white border-brand-500 shadow-sm'
+              : isDone
+              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+              : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+          }">
+            <span>Treino ${w.code}</span>
+            ${isDone ? '<i data-lucide="check" class="w-3.5 h-3.5"></i>' : ''}
+          </button>
+        `;
+      }).join('');
+
+      const cards = workout.items.map((item, idx) => {
+        const ex = EX_MAP[item.exerciseId];
+        if (!ex) return '';
+        const checks = state.activeWorkoutChecks[item.uid] || Array(item.sets).fill(false);
+        const wVal = getWeight(ex.id);
+        const allDone = checks.length === item.sets && checks.every(Boolean);
+
+        const setButtons = Array.from({ length: item.sets }, (_, sIdx) => {
+          const done = !!checks[sIdx];
+          return `
+            <button onclick="toggleSet('${item.uid}', ${sIdx}, ${item.sets}, ${ex.rest || 90})" class="h-10 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1 active:scale-95 ${
+              done
+                ? 'bg-brand-600 text-white border-brand-600 shadow-sm'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-brand-500'
+            }">
+              ${done ? '<i data-lucide="check" class="w-3.5 h-3.5"></i>' : ''}
+              <span>S${sIdx + 1}</span>
+            </button>
+          `;
+        }).join('');
+
+        return `
+          <div class="bg-white rounded-2xl border ${allDone ? 'border-emerald-300 bg-emerald-50/20' : 'border-slate-200'} p-4 shadow-sm transition animate-in">
+            <div class="flex items-start justify-between gap-2.5">
+              <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                ${renderExerciseThumb(ex, 'w-12 h-12 mt-0.5')}
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-1 mb-0.5">
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">${idx + 1}. ${ex.muscle}</span>
+                    <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 text-slate-600">${ex.sub}</span>
+                    ${stimulusBadge(ex.stimulus)}
+                  </div>
+                  <h3 class="text-sm font-bold text-slate-900 leading-snug">${ex.name}</h3>
+                  <p class="text-[11px] text-slate-500 mt-0.5">${item.sets} séries × ${item.reps} reps · ${item.rir}</p>
+                </div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button onclick="openShortsOverlay('${ex.id}')" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-brand-50 text-slate-700 hover:text-brand-700 flex items-center justify-center transition" title="Ver execução / Shorts">
+                  <i data-lucide="play" class="w-4 h-4"></i>
+                </button>
+                <button onclick="openSwapModal('${workout.code}', '${item.uid}')" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-amber-50 text-slate-700 hover:text-amber-700 flex items-center justify-center transition" title="Trocar exercício">
+                  <i data-lucide="repeat" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+
+            <!-- Load input (Rule 9) -->
+            <div class="mt-3 flex items-center gap-2">
+              <label class="flex-1 flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus-within:border-brand-600 focus-within:ring-2 focus-within:ring-brand-100 transition">
+                <span class="text-[11px] font-semibold text-slate-500">Carga (kg)</span>
+                <input type="number" step="0.5" min="0" inputmode="decimal" placeholder="Ex: 20" value="${wVal}" onchange="setWeight('${ex.id}', this.value)" oninput="setWeight('${ex.id}', this.value)" class="w-20 text-right bg-transparent text-sm font-extrabold text-slate-900 focus:outline-none" />
+              </label>
+              <button onclick="startTimer(${ex.rest || 90})" class="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 flex items-center gap-1 shrink-0" title="Iniciar descanso">
+                <i data-lucide="timer" class="w-3.5 h-3.5"></i>
+                <span>${ex.rest || 90}s</span>
+              </button>
+            </div>
+
+            <!-- Set Checkboxes -->
+            <div class="mt-3 grid grid-cols-${Math.min(item.sets, 5)} gap-1.5">
+              ${setButtons}
+            </div>
+
+            <details class="mt-3 group">
+              <summary class="text-[11px] font-semibold text-brand-700 cursor-pointer list-none flex items-center gap-1">
+                <i data-lucide="info" class="w-3.5 h-3.5"></i>
+                <span>Dica de execução & fisioterapia</span>
+              </summary>
+              <div class="mt-2 p-2.5 rounded-xl bg-slate-50 text-[11px] text-slate-600 leading-relaxed space-y-1 border border-slate-100">
+                <p><strong class="text-slate-800">Execução:</strong> ${ex.cues}</p>
+                <p><strong class="text-emerald-700">Proteção articular:</strong> ${ex.physio}</p>
+              </div>
+            </details>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <div class="space-y-3.5">
+          <!-- Workout Header Card -->
+          <div class="bg-slate-900 text-white rounded-2xl p-4 shadow-sm">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="text-[10px] font-bold uppercase tracking-wider text-brand-500">${state.program.splitName}</div>
+                <h2 class="text-lg font-extrabold leading-tight mt-0.5">Treino ${workout.code}: ${workout.title}</h2>
+                <p class="text-xs text-slate-400 mt-1">${workout.subtitle}</p>
+              </div>
+              <div class="text-right shrink-0">
+                <div class="text-xl font-extrabold text-brand-500 tabular-nums">${pct}%</div>
+                <div class="text-[10px] text-slate-400">${checkedSets}/${totalSets} séries</div>
+              </div>
+            </div>
+            <div class="mt-3 h-2 w-full bg-slate-800 rounded-full overflow-hidden">
+              <div class="h-full bg-brand-500 rounded-full transition-all duration-300" style="width:${pct}%"></div>
+            </div>
+            <div class="mt-3 flex items-center gap-2 overflow-x-auto hide-scrollbar pb-0.5">
+              ${workoutSelector}
+            </div>
+          </div>
+
+          <!-- Exercise Cards -->
+          <div class="space-y-3">
+            ${cards}
+          </div>
+
+          <!-- Quick Add & Finish -->
+          <div class="pt-1 space-y-2.5">
+            <button onclick="openAddExerciseModal('${workout.code}')" class="w-full py-2.5 rounded-xl bg-white border border-dashed border-slate-300 hover:border-brand-600 text-xs font-bold text-slate-600 hover:text-brand-700 transition flex items-center justify-center gap-1.5">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              <span>Adicionar exercício neste treino</span>
+            </button>
+
+            <button onclick="finishWorkout('${workout.code}')" class="w-full py-3.5 rounded-2xl bg-brand-600 hover:bg-brand-700 active:scale-[0.99] transition text-white font-bold text-sm shadow-md flex items-center justify-center gap-2">
+              <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+              <span>Concluir Treino ${workout.code} e Salvar Evolução</span>
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function selectActiveWorkout(code) {
+      // Move chosen workout to first uncompleted priority temporarily by storing
+      const w = state.program.workouts.find(x => x.code === code);
+      if (!w) return;
+      state.selectedWorkoutCode = code;
+      saveState();
+      render();
+    }
+
+    // Override getNextPendingWorkout if user manually tapped a tab
+    const _origGetNext = getNextPendingWorkout;
+    getNextPendingWorkout = function() {
+      if (state.selectedWorkoutCode) {
+        const found = state.program.workouts.find(w => w.code === state.selectedWorkoutCode);
+        if (found) return found;
+      }
+      return _origGetNext();
+    };
+
+    function toggleSet(uid, sIdx, totalSets, restSec) {
+      if (!state.activeWorkoutChecks[uid]) {
+        state.activeWorkoutChecks[uid] = Array(totalSets).fill(false);
+      }
+      const nextVal = !state.activeWorkoutChecks[uid][sIdx];
+      state.activeWorkoutChecks[uid][sIdx] = nextVal;
+      saveState();
+      if (nextVal) startTimer(restSec);
+      render();
+    }
+
+    function finishWorkout(code) {
+      const workout = state.program.workouts.find(w => w.code === code);
+      if (!workout) return;
+
+      let totalVolume = 0;
+      let setsCompleted = 0;
+      const exLog = workout.items.map(it => {
+        const ex = EX_MAP[it.exerciseId];
+        const checks = state.activeWorkoutChecks[it.uid] || [];
+        const doneSets = checks.filter(Boolean).length || it.sets;
+        const w = Number(getWeight(ex.id) || 0);
+        const repAvg = parseInt((it.reps || '10').split('-')[0], 10) || 10;
+        totalVolume += w * repAvg * doneSets;
+        setsCompleted += doneSets;
+        return {
+          exerciseId: ex.id,
+          name: ex.name,
+          muscle: ex.muscle,
+          stimulus: ex.stimulus,
+          weight: w,
+          sets: doneSets,
+          reps: it.reps
+        };
+      });
+
+      state.history.unshift({
+        id: 'log_' + Date.now(),
+        date: new Date().toISOString(),
+        code: workout.code,
+        title: workout.title,
+        programId: state.program.id,
+        totalVolume: Math.round(totalVolume),
+        setsCompleted,
+        exercises: exLog
+      });
+
+      // Mark completed in cycle
+      if (!state.program.completedInCycle.includes(code)) {
+        state.program.completedInCycle.push(code);
+      }
+      // Reset checks for this workout
+      workout.items.forEach(it => { delete state.activeWorkoutChecks[it.uid]; });
+      // Auto-advance to next pending workout
+      const doneSet = new Set(state.program.completedInCycle);
+      const nextW = state.program.workouts.find(w => !doneSet.has(w.code));
+      if (nextW) {
+        state.selectedWorkoutCode = nextW.code;
+      } else {
+        // Completed whole cycle — reset cycle markers while keeping history!
+        state.program.completedInCycle = [];
+        state.selectedWorkoutCode = state.program.workouts[0].code;
+        showToast('Ciclo completo! Parabéns 🎉 Novo ciclo pronto.', 'success');
+      }
+
+      stopTimer();
+      saveState();
+      showToast(`Treino ${code} salvo em Evolução!`, 'success');
+      switchTab('evolucao');
+    }
+
+    // =========================================================================
+    // VIEW: PROGRAMA (Split overview, starting loads, edits & rebuild)
+    // =========================================================================
+        let selectedBodyMuscle = null;
+
+    function selectBodyMuscle(muscle) {
+      selectedBodyMuscle = (selectedBodyMuscle === muscle) ? null : muscle;
+      render();
+    }
+
+    function muscleFillColor(coveredLen, totalLen, isSelected) {
+      if (isSelected) return '#0F172A';
+      if (coveredLen <= 0) return '#CBD5E1';
+      if (coveredLen >= totalLen) return '#0D9488';
+      return '#5EEAD4';
+    }
+
+    function buildBodyMapSVG(muscleCoverage) {
+      const c = m => {
+        const cov = muscleCoverage[m] ? muscleCoverage[m].size : 0;
+        const tot = (SUBDIVISION_MAP[m] || []).length || 1;
+        return muscleFillColor(cov, tot, selectedBodyMuscle === m);
+      };
+      const st = m => selectedBodyMuscle === m ? '#0D9488' : '#FFFFFF';
+      const sw = m => selectedBodyMuscle === m ? '1.8' : '1.1';
+      const hit = m => `onclick="selectBodyMuscle('${m}')" class="cursor-pointer transition-all hover:opacity-85"`;
+
+      const front = `
+        <svg viewBox="0 0 140 290" class="w-full max-w-[148px] mx-auto select-none" aria-label="Mapa muscular frontal">
+          <!-- Base silhouette (head, neck, hands, feet) -->
+          <circle cx="70" cy="22" r="14" fill="#E2E8F0" stroke="#CBD5E1" stroke-width="1"/>
+          <rect x="63" y="35" width="14" height="14" rx="4" fill="#E2E8F0"/>
+          <!-- Hands -->
+          <ellipse cx="22" cy="148" rx="6" ry="9" fill="#E2E8F0"/>
+          <ellipse cx="118" cy="148" rx="6" ry="9" fill="#E2E8F0"/>
+          <!-- Knees / shins base -->
+          <ellipse cx="55" cy="210" rx="9" ry="7" fill="#E2E8F0"/>
+          <ellipse cx="85" cy="210" rx="9" ry="7" fill="#E2E8F0"/>
+          <path d="M47 215 L45 268 L59 268 L61 215 Z" fill="#E2E8F0"/>
+          <path d="M79 215 L81 268 L95 268 L93 215 Z" fill="#E2E8F0"/>
+          <!-- Feet -->
+          <ellipse cx="50" cy="276" rx="10" ry="5" fill="#E2E8F0"/>
+          <ellipse cx="90" cy="276" rx="10" ry="5" fill="#E2E8F0"/>
+
+          <!-- OMBROS (Anterior / Lateral) -->
+          <g ${hit('Ombros')}>
+            <path d="M47 48 C34 50 28 60 28 73 L43 75 C44 65 46 56 49 52 Z" fill="${c('Ombros')}" stroke="${st('Ombros')}" stroke-width="${sw('Ombros')}"/>
+            <path d="M93 48 C106 50 112 60 112 73 L97 75 C96 65 94 56 91 52 Z" fill="${c('Ombros')}" stroke="${st('Ombros')}" stroke-width="${sw('Ombros')}"/>
+          </g>
+
+          <!-- PEITORAL -->
+          <g ${hit('Peitoral')}>
+            <path d="M49 50 Q69 48 69 57 L69 83 Q54 85 45 77 Q44 63 49 50 Z" fill="${c('Peitoral')}" stroke="${st('Peitoral')}" stroke-width="${sw('Peitoral')}"/>
+            <path d="M91 50 Q71 48 71 57 L71 83 Q86 85 95 77 Q96 63 91 50 Z" fill="${c('Peitoral')}" stroke="${st('Peitoral')}" stroke-width="${sw('Peitoral')}"/>
+          </g>
+
+          <!-- BÍCEPS & ANTEBRAÇO -->
+          <g ${hit('Bíceps')}>
+            <path d="M29 75 L41 76 L39 112 L25 110 Z" fill="${c('Bíceps')}" stroke="${st('Bíceps')}" stroke-width="${sw('Bíceps')}"/>
+            <path d="M111 75 L99 76 L101 112 L115 110 Z" fill="${c('Bíceps')}" stroke="${st('Bíceps')}" stroke-width="${sw('Bíceps')}"/>
+            <path d="M24 113 L38 114 L30 140 L18 139 Z" fill="${c('Bíceps')}" opacity="0.72" stroke="${st('Bíceps')}" stroke-width="0.9"/>
+            <path d="M116 113 L102 114 L110 140 L122 139 Z" fill="${c('Bíceps')}" opacity="0.72" stroke="${st('Bíceps')}" stroke-width="0.9"/>
+          </g>
+
+          <!-- CORE / ABDÔMEN -->
+          <g ${hit('Core')}>
+            <path d="M51 85 L89 85 L86 138 L70 144 L54 138 Z" fill="${c('Core')}" stroke="${st('Core')}" stroke-width="${sw('Core')}"/>
+            <line x1="70" y1="88" x2="70" y2="140" stroke="#FFFFFF" stroke-width="1" opacity="0.7"/>
+            <line x1="55" y1="103" x2="85" y2="103" stroke="#FFFFFF" stroke-width="0.9" opacity="0.6"/>
+            <line x1="55" y1="118" x2="85" y2="118" stroke="#FFFFFF" stroke-width="0.9" opacity="0.6"/>
+            <line x1="56" y1="132" x2="84" y2="132" stroke="#FFFFFF" stroke-width="0.9" opacity="0.6"/>
+          </g>
+
+          <!-- ADUTORES (parte interna das coxas) -->
+          <g ${hit('Adutores')}>
+            <path d="M62 146 L69 146 L66 196 L59 196 Z" fill="${c('Adutores')}" stroke="${st('Adutores')}" stroke-width="${sw('Adutores')}"/>
+            <path d="M78 146 L71 146 L74 196 L81 196 Z" fill="${c('Adutores')}" stroke="${st('Adutores')}" stroke-width="${sw('Adutores')}"/>
+          </g>
+
+          <!-- QUADRÍCEPS -->
+          <g ${hit('Quadríceps')}>
+            <path d="M46 142 L61 145 L58 204 L45 202 Q40 172 46 142 Z" fill="${c('Quadríceps')}" stroke="${st('Quadríceps')}" stroke-width="${sw('Quadríceps')}"/>
+            <path d="M94 142 L79 145 L82 204 L95 202 Q100 172 94 142 Z" fill="${c('Quadríceps')}" stroke="${st('Quadríceps')}" stroke-width="${sw('Quadríceps')}"/>
+          </g>
+
+          <!-- PANTURRILHAS (frontal leve) -->
+          <g ${hit('Panturrilhas')}>
+            <path d="M46 218 L59 218 L57 254 L47 254 Z" fill="${c('Panturrilhas')}" opacity="0.7" stroke="${st('Panturrilhas')}" stroke-width="0.9"/>
+            <path d="M81 218 L94 218 L93 254 L83 254 Z" fill="${c('Panturrilhas')}" opacity="0.7" stroke="${st('Panturrilhas')}" stroke-width="0.9"/>
+          </g>
+        </svg>`;
+
+      const back = `
+        <svg viewBox="0 0 140 290" class="w-full max-w-[148px] mx-auto select-none" aria-label="Mapa muscular posterior">
+          <!-- Base silhouette -->
+          <circle cx="70" cy="22" r="14" fill="#E2E8F0" stroke="#CBD5E1" stroke-width="1"/>
+          <rect x="63" y="35" width="14" height="14" rx="4" fill="#E2E8F0"/>
+          <ellipse cx="22" cy="148" rx="6" ry="9" fill="#E2E8F0"/>
+          <ellipse cx="118" cy="148" rx="6" ry="9" fill="#E2E8F0"/>
+          <ellipse cx="50" cy="276" rx="10" ry="5" fill="#E2E8F0"/>
+          <ellipse cx="90" cy="276" rx="10" ry="5" fill="#E2E8F0"/>
+          <path d="M47 250 L45 268 L59 268 L57 250 Z" fill="#E2E8F0"/>
+          <path d="M83 250 L81 268 L95 268 L93 250 Z" fill="#E2E8F0"/>
+
+          <!-- COSTAS (Trapézio, Latíssimo, Espessura, Lombar) -->
+          <g ${hit('Costas')}>
+            <path d="M53 45 L87 45 L95 54 L90 124 L70 130 L50 124 L45 54 Z" fill="${c('Costas')}" stroke="${st('Costas')}" stroke-width="${sw('Costas')}"/>
+            <line x1="70" y1="48" x2="70" y2="127" stroke="#FFFFFF" stroke-width="1" opacity="0.65"/>
+            <path d="M54 62 Q70 76 86 62" fill="none" stroke="#FFFFFF" stroke-width="0.9" opacity="0.5"/>
+            <path d="M56 108 L70 116 L84 108" fill="none" stroke="#FFFFFF" stroke-width="0.9" opacity="0.55"/>
+          </g>
+
+          <!-- OMBROS (Posterior) -->
+          <g ${hit('Ombros')}>
+            <path d="M47 48 C34 50 28 60 28 73 L43 75 C44 65 46 56 49 52 Z" fill="${c('Ombros')}" stroke="${st('Ombros')}" stroke-width="${sw('Ombros')}"/>
+            <path d="M93 48 C106 50 112 60 112 73 L97 75 C96 65 94 56 91 52 Z" fill="${c('Ombros')}" stroke="${st('Ombros')}" stroke-width="${sw('Ombros')}"/>
+          </g>
+
+          <!-- TRÍCEPS -->
+          <g ${hit('Tríceps')}>
+            <path d="M29 75 L41 76 L39 112 L25 110 Z" fill="${c('Tríceps')}" stroke="${st('Tríceps')}" stroke-width="${sw('Tríceps')}"/>
+            <path d="M111 75 L99 76 L101 112 L115 110 Z" fill="${c('Tríceps')}" stroke="${st('Tríceps')}" stroke-width="${sw('Tríceps')}"/>
+            <path d="M24 113 L38 114 L30 140 L18 139 Z" fill="#E2E8F0"/>
+            <path d="M116 113 L102 114 L110 140 L122 139 Z" fill="#E2E8F0"/>
+          </g>
+
+          <!-- GLÚTEOS -->
+          <g ${hit('Glúteos')}>
+            <path d="M48 125 L69 128 L69 162 Q52 164 46 152 Z" fill="${c('Glúteos')}" stroke="${st('Glúteos')}" stroke-width="${sw('Glúteos')}"/>
+            <path d="M92 125 L71 128 L71 162 Q88 164 94 152 Z" fill="${c('Glúteos')}" stroke="${st('Glúteos')}" stroke-width="${sw('Glúteos')}"/>
+          </g>
+
+          <!-- POSTERIORES DE COXA -->
+          <g ${hit('Posteriores')}>
+            <path d="M46 160 L66 163 L63 210 L46 208 Q42 184 46 160 Z" fill="${c('Posteriores')}" stroke="${st('Posteriores')}" stroke-width="${sw('Posteriores')}"/>
+            <path d="M94 160 L74 163 L77 210 L94 208 Q98 184 94 160 Z" fill="${c('Posteriores')}" stroke="${st('Posteriores')}" stroke-width="${sw('Posteriores')}"/>
+          </g>
+
+          <!-- PANTURRILHAS (Gastrocnêmio & Sóleo) -->
+          <g ${hit('Panturrilhas')}>
+            <path d="M46 216 L62 216 Q65 236 58 256 L47 256 Q41 236 46 216 Z" fill="${c('Panturrilhas')}" stroke="${st('Panturrilhas')}" stroke-width="${sw('Panturrilhas')}"/>
+            <path d="M78 216 L94 216 Q99 236 93 256 L82 256 Q75 236 78 216 Z" fill="${c('Panturrilhas')}" stroke="${st('Panturrilhas')}" stroke-width="${sw('Panturrilhas')}"/>
+          </g>
+        </svg>`;
+
+      return `
+        <div class="grid grid-cols-2 gap-2 items-center bg-slate-50/80 rounded-2xl border border-slate-100 p-3">
+          <div class="flex flex-col items-center">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Frente</span>
+            ${front}
+          </div>
+          <div class="flex flex-col items-center">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Costas</span>
+            ${back}
+          </div>
+        </div>
+        <div class="flex items-center justify-center gap-3 mt-2.5 text-[10px] font-semibold text-slate-500">
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-slate-300 inline-block"></span>Sem treino</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-teal-300 inline-block"></span>Parcial</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-brand-600 inline-block"></span>Completo</span>
+        </div>
+      `;
+    }
+
+    function renderSelectedMuscleDetail(muscleCoverage) {
+      if (!selectedBodyMuscle || !SUBDIVISION_MAP[selectedBodyMuscle]) {
+        return `<p class="text-[11px] text-slate-400 text-center mt-2">Toque em um músculo no corpo acima para ver quais porções já estão cobertas.</p>`;
+      }
+      const m = selectedBodyMuscle;
+      const covered = muscleCoverage[m] || new Set();
+      const allSubs = SUBDIVISION_MAP[m];
+      const itemsHtml = allSubs.map(sub => {
+        const ok = covered.has(sub);
+        return `
+          <div class="flex items-center justify-between text-[11px] py-1">
+            <span class="${ok ? 'text-slate-800 font-semibold' : 'text-slate-500'}">${ok ? '✓' : '○'} ${sub}</span>
+            <span class="text-[10px] font-bold ${ok ? 'text-emerald-700' : 'text-amber-600'}">${ok ? 'Coberto' : 'Faltando'}</span>
+          </div>
+        `;
+      }).join('');
+      const firstWorkoutCode = state.program.workouts[0]?.code || 'A';
+      return `
+        <div class="mt-3 p-3 rounded-2xl bg-slate-50 border border-slate-200 animate-in">
+          <div class="flex items-center justify-between mb-1.5">
+            <h4 class="text-xs font-extrabold text-slate-900">${m} (${covered.size}/${allSubs.length} porções)</h4>
+            <button onclick="openAddExerciseModal('${firstWorkoutCode}'); setTimeout(()=>filterAddExercises('${m}'), 60);" class="text-[10px] font-bold text-brand-700 bg-brand-50 px-2 py-1 rounded-lg hover:bg-brand-100">+ Adicionar</button>
+          </div>
+          <div class="divide-y divide-slate-200/70">${itemsHtml}</div>
+        </div>
+      `;
+    }
+
+    function renderPrograma() {
+      const p = state.program.profile;
+      const doneSet = new Set(state.program.completedInCycle || []);
+
+      const muscleCoverage = {};
+      state.program.workouts.forEach(w => {
+        w.items.forEach(it => {
+          const ex = EX_MAP[it.exerciseId];
+          if (!ex) return;
+          if (!muscleCoverage[ex.muscle]) muscleCoverage[ex.muscle] = new Set();
+          muscleCoverage[ex.muscle].add(ex.sub);
+        });
+      });
+
+      const coveragePills = MUSCLE_GROUPS.map(m => {
+        const covered = muscleCoverage[m] ? Array.from(muscleCoverage[m]) : [];
+        const totalSubs = (SUBDIVISION_MAP[m] || []).length || 1;
+        const pct = Math.round((covered.length / totalSubs) * 100);
+        return `
+          <button onclick="selectBodyMuscle('${m}')" class="text-left border ${selectedBodyMuscle === m ? 'border-slate-900 bg-slate-100' : 'border-slate-200/80 bg-slate-50 hover:border-brand-500'} rounded-xl px-2.5 py-2 flex flex-col gap-1 transition" title="${covered.join(', ') || 'Ainda sem estímulo'}">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-[11px] font-semibold text-slate-800">${m}</span>
+              <span class="text-[10px] font-bold ${covered.length >= totalSubs ? 'text-emerald-700' : 'text-brand-700'}">${covered.length}/${totalSubs}</span>
+            </div>
+            <div class="h-1 w-full bg-slate-200 rounded-full overflow-hidden">
+              <div class="h-full ${covered.length >= totalSubs ? 'bg-emerald-500' : 'bg-brand-500'} rounded-full" style="width:${Math.min(100, pct)}%"></div>
+            </div>
+          </button>
+        `;
+      }).join('');
+
+      const workoutBlocks = state.program.workouts.map(w => {
+        const isDone = doneSet.has(w.code);
+        const rows = w.items.map(it => {
+          const ex = EX_MAP[it.exerciseId];
+          if (!ex) return '';
+          const wVal = getWeight(ex.id);
+          return `
+            <div class="py-2.5 border-t border-slate-100 first:border-t-0 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0 flex-1">
+                ${renderExerciseThumb(ex, 'w-10 h-10')}
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="text-xs font-bold text-slate-900 truncate">${ex.name}</span>
+                  </div>
+                  <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                    <span class="text-[10px] text-slate-500 font-medium">${ex.muscle} · ${it.sets}×${it.reps}</span>
+                    ${stimulusBadge(ex.stimulus)}
+                  </div>
+                </div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <input type="number" step="0.5" min="0" inputmode="decimal" placeholder="kg" value="${wVal}" onchange="setWeight('${ex.id}', this.value)" class="w-14 h-8 rounded-lg bg-slate-50 border border-slate-200 text-center text-xs font-bold text-slate-900 focus:border-brand-600 focus:outline-none" title="Carga inicial (kg)" />
+                <button onclick="openShortsOverlay('${ex.id}')" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-brand-50 text-slate-600 hover:text-brand-700 flex items-center justify-center" title="Ver execução">
+                  <i data-lucide="play" class="w-3.5 h-3.5"></i>
+                </button>
+                <button onclick="openSwapModal('${w.code}', '${it.uid}')" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-amber-50 text-slate-600 hover:text-amber-700 flex items-center justify-center" title="Trocar">
+                  <i data-lucide="repeat" class="w-3.5 h-3.5"></i>
+                </button>
+                <button onclick="removeExercise('${w.code}', '${it.uid}')" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center" title="Remover">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        return `
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm animate-in">
+            <div class="flex items-start justify-between gap-2 mb-2">
+              <div>
+                <div class="flex items-center gap-2">
+                  <h3 class="text-sm font-extrabold text-slate-900">Treino ${w.code} — ${w.title}</h3>
+                  ${isDone ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">Feito</span>' : '<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[10px] font-bold">Pendente</span>'}
+                </div>
+                <p class="text-[11px] text-slate-500 mt-0.5">${w.subtitle} · ${w.items.length} exercícios</p>
+              </div>
+              <button onclick="openAddExerciseModal('${w.code}')" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-brand-50 hover:bg-brand-100 text-brand-700 text-[11px] font-bold flex items-center gap-1">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add
+              </button>
+            </div>
+            <div>${rows}</div>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <div class="space-y-4">
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <span class="text-[10px] font-bold uppercase tracking-wider text-brand-700">Programa Atual</span>
+                <h2 class="text-base font-extrabold text-slate-900 mt-0.5">${state.program.splitName}</h2>
+                <p class="text-xs text-slate-500 mt-0.5">${p.days} dias/sem · ${p.level} · Foco em ${p.goal}</p>
+              </div>
+              <button onclick="openSetupModal(true)" class="shrink-0 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                <span>Refazer</span>
+              </button>
+            </div>
+            <p class="text-[11px] text-slate-500 mt-2.5 leading-relaxed bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+              Ao refazer, os treinos <strong>já realizados continuam salvos</strong> na sua Evolução; apenas os pendentes são substituídos pelo novo programa.
+            </p>
+          </div>
+
+          <div class="space-y-3">${workoutBlocks}</div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5">Porções & Ângulos Cobertos por Grupo</h3>
+            ${buildBodyMapSVG(muscleCoverage)}
+            ${renderSelectedMuscleDetail(muscleCoverage)}
+            <div class="grid grid-cols-2 gap-2 mt-3">${coveragePills}</div>
+          </div>
+
+          ${state.excludedExercises.length ? `
+          <div class="bg-rose-50/70 rounded-2xl border border-rose-200 p-4">
+            <h3 class="text-xs font-bold text-rose-800 mb-2 flex items-center gap-1.5">
+              <i data-lucide="ban" class="w-3.5 h-3.5"></i>
+              <span>Excluídos definitivamente (${state.excludedExercises.length})</span>
+            </h3>
+            <div class="space-y-1.5">
+              ${state.excludedExercises.map(ex => `
+                <div class="flex items-center justify-between text-xs bg-white rounded-lg px-2.5 py-1.5 border border-rose-100">
+                  <span class="font-medium text-slate-700">${ex.name}</span>
+                  <button onclick="restoreExcluded('${ex.id}')" class="text-[10px] font-bold text-brand-700 hover:underline">Restaurar</button>
+                </div>
+              `).join('')}
+            </div>
+          </div>` : ''}
+        </div>
+      `;
+    }
+
+    function removeExercise(workoutCode, uid) {
+      const w = state.program.workouts.find(x => x.code === workoutCode);
+      if (!w) return;
+      const item = w.items.find(i => i.uid === uid);
+      if (!item) return;
+      if (w.items.length <= 1) {
+        showToast('Mantenha pelo menos 1 exercício no treino.', 'warning');
+        return;
+      }
+      const ex = EX_MAP[item.exerciseId];
+      w.items = w.items.filter(i => i.uid !== uid);
+      delete state.activeWorkoutChecks[uid];
+      saveState();
+      showToast(`${ex ? ex.name : 'Exercício'} removido do Treino ${workoutCode}.`, 'info');
+      render();
+    }
+
+    function restoreExcluded(exId) {
+      state.excludedExercises = state.excludedExercises.filter(e => e.id !== exId);
+      saveState();
+      showToast('Exercício restaurado para sugestões futuras!', 'success');
+      render();
+    }
+
+    // =========================================================================
+    // VIEW: COACH (Gemini AI Coach)
+    // =========================================================================
+    function renderCoach() {
+      const msgs = state.chat.map(m => {
+        const isUser = m.role === 'user';
+        return `
+          <div class="flex ${isUser ? 'justify-end' : 'justify-start'} animate-in">
+            <div class="max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed shadow-sm ${
+              isUser
+                ? 'bg-slate-900 text-white rounded-br-sm'
+                : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
+            }">${escapeHtml(m.text).replace(/\n/g, '<br/>')}</div>
+          </div>
+        `;
+      }).join('');
+
+      const hasKey = !!(state.apiKey && state.apiKey.trim());
+
+      return `
+        <div class="flex flex-col gap-3">
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <div class="w-9 h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center">
+                <i data-lucide="sparkles" class="w-4 h-4"></i>
+              </div>
+              <div>
+                <h2 class="text-sm font-extrabold text-slate-900">Coach IA Gemini</h2>
+                <p class="text-[11px] text-slate-500">${hasKey ? 'Gemini API ativa + motor local' : 'Motor inteligente local ativo (configure API em Testes)'}</p>
+              </div>
+            </div>
+            <button onclick="openSetupModal(true)" class="px-2.5 py-1.5 rounded-lg bg-brand-50 text-brand-700 text-[11px] font-bold">Refazer</button>
+          </div>
+
+          <!-- Quick Prompts -->
+          <div class="flex items-center gap-1.5 overflow-x-auto hide-scrollbar pb-0.5">
+            <button onclick="sendCoachQuick('Explique os estímulos do meu programa atual')" class="shrink-0 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:border-brand-500">Estímulos do treino</button>
+            <button onclick="sendCoachQuick('Quero trocar um exercício do meu treino')" class="shrink-0 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:border-brand-500">Trocar exercício</button>
+            <button onclick="sendCoachQuick('Quero adicionar um exercício')" class="shrink-0 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:border-brand-500">+ Exercício</button>
+            <button onclick="sendCoachQuick('Como progredir carga com segurança?')" class="shrink-0 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:border-brand-500">Progressão de carga</button>
+          </div>
+
+          <!-- Messages -->
+          <div id="chat-messages" class="space-y-2.5 min-h-[260px] max-h-[52vh] overflow-y-auto pr-0.5">
+            ${msgs}
+          </div>
+
+          <!-- Input -->
+          <form onsubmit="handleCoachSubmit(event)" class="flex items-center gap-2 bg-white border border-slate-200 rounded-2xl p-1.5 shadow-sm">
+            <input id="coach-input" type="text" placeholder="Peça ajuste, troca ou tire uma dúvida..." class="flex-1 px-3 py-2 text-xs bg-transparent focus:outline-none text-slate-900" autocomplete="off" />
+            <button type="submit" class="w-9 h-9 rounded-xl bg-brand-600 hover:bg-brand-700 text-white flex items-center justify-center shrink-0">
+              <i data-lucide="send" class="w-4 h-4"></i>
+            </button>
+          </form>
+        </div>
+      `;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function sendCoachQuick(text) {
+      const inp = document.getElementById('coach-input');
+      if (inp) inp.value = text;
+      processCoachMessage(text);
+    }
+
+    function handleCoachSubmit(e) {
+      e.preventDefault();
+      const inp = document.getElementById('coach-input');
+      const text = (inp.value || '').trim();
+      if (!text) return;
+      inp.value = '';
+      processCoachMessage(text);
+    }
+
+    async function processCoachMessage(text) {
+      state.chat.push({ role: 'user', text });
+      saveState();
+      render();
+      scrollChatBottom();
+
+      const low = text.toLowerCase();
+
+      // Actionable local intents first
+      if (low.includes('refazer') || low.includes('novo programa')) {
+        state.chat.push({
+          role: 'coach',
+          text: 'Perfeito! Abri a configuração para você refazer seu programa. Todos os treinos já concluídos vão continuar salvos na sua Evolução; só os pendentes serão recriados.'
+        });
+        saveState();
+        render();
+        openSetupModal(true);
+        return;
+      }
+
+      if (low.includes('trocar') || low.includes('substituir')) {
+        const w = getNextPendingWorkout();
+        state.chat.push({
+          role: 'coach',
+          text: `Certo! Vou abrir a troca para o Treino ${w.code} (${w.title}). Lá você escolhe o motivo (academia sem equipamento, dor/lesão — que exclui definitivamente — ou apenas variação hoje) e eu sugiro opções com estímulo equivalente.`
+        });
+        saveState();
+        render();
+        openSwapPickerForWorkout(w.code);
+        return;
+      }
+
+      if (low.includes('adicionar') || low.includes('acrescentar') || low.includes('incluir')) {
+        const w = getNextPendingWorkout();
+        state.chat.push({
+          role: 'coach',
+          text: `Ótimo! Selecione o exercício que deseja acrescentar ao Treino ${w.code}.`
+        });
+        saveState();
+        render();
+        openAddExerciseModal(w.code);
+        return;
+      }
+
+      // Optional live Gemini API call if user configured a key in Testes
+      if (state.apiKey && state.apiKey.trim()) {
+        try {
+          const contextSummary = `Programa atual: ${state.program.splitName}, ${state.program.profile.days}x/semana, nível ${state.program.profile.level}, objetivo ${state.program.profile.goal}. Treinos: ${state.program.workouts.map(w => `${w.code}(${w.items.map(i => EX_MAP[i.exerciseId]?.name).join(', ')})`).join(' | ')}. Excluídos definitivamente: ${state.excludedExercises.map(e => e.name).join(', ') || 'nenhum'}.`;
+          const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(state.apiKey.trim())}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{
+                role: 'user',
+                parts: [{ text: `Você é o Coach IA do Gym4Me, um personal trainer e fisioterapeuta moderno. Responda de forma objetiva, acolhedora e prática em português. Contexto: ${contextSummary}\n\nPergunta do usuário: ${text}` }]
+              }]
+            })
+          });
+          if (resp.ok) {
+            const data = await resp.json();
+            const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (reply) {
+              state.chat.push({ role: 'coach', text: reply });
+              saveState();
+              render();
+              scrollChatBottom();
+              return;
+            }
+          }
+        } catch (err) {
+          // Graceful fallback to local science engine
+        }
+      }
+
+      // Local Exercise Science Coach Engine
+      let reply = '';
+      if (low.includes('estímulo') || low.includes('estimulo') || low.includes('expliq') || low.includes('por que')) {
+        const counts = {};
+        state.program.workouts.forEach(w => w.items.forEach(it => {
+          const st = EX_MAP[it.exerciseId]?.stimulus;
+          if (st) counts[st] = (counts[st] || 0) + 1;
+        }));
+        const summary = Object.entries(counts).map(([k, v]) => `• ${k}: ${v} exercício(s)`).join('\n');
+        reply = `Seu programa ${state.program.splitName} (${state.program.profile.level} · ${state.program.profile.goal}) distribui diferentes estímulos para evitar platô e proteger suas articulações:\n${summary}\n\nSem limitar artificialmente o tempo de treino, o foco está na qualidade mecânica, na posição alongada (forte estímulo hipertrófico) e em movimentos estabilizados/unilaterais.`;
+      } else if (low.includes('carga') || low.includes('progredir') || low.includes('peso')) {
+        reply = `Use a progressão dupla: mantenha a carga atual até conseguir bater o teto da faixa de repetições (ex.: 12 reps em todas as séries) com técnica limpa e o RIR alvo (${getRirTarget(state.program.profile.level, state.program.profile.goal)}). Quando conseguir, aumente 1–2 kg em membros superiores ou 2,5–5 kg em inferiores e recomece pela base da faixa. Atualize o campo "Carga (kg)" em Hoje ou Programa para não esquecer!`;
+      } else if (low.includes('dor') || low.includes('lesão') || low.includes('machuc') || low.includes('ombro') || low.includes('lombar') || low.includes('joelho')) {
+        reply = `Sinal de dor articular nunca deve ser ignorado. Recomendo usar o botão de troca no exercício que incomoda e escolher a opção "Dor, lesão ou não adaptação" — assim o Gym4Me remove o exercício definitivamente das suas sugestões futuras e coloca uma alternativa mais segura e amigável às articulações. Se a dor persistir em repouso, procure avaliação de um fisioterapeuta.`;
+      } else if (low.includes('porção') || low.includes('porcao') || low.includes('cabeça') || low.includes('cabeca') || low.includes('sóleo') || low.includes('soleo') || low.includes('adutor') || low.includes('oblíq') || low.includes('obliq') || low.includes('redundân')) {
+        reply = `Seguindo seu mapa muscular:\n• Peitoral: Superior (inclinado), Médio (reto) e Inferior (declinado/crossover alta).\n• Costas: Largura (puxadas), Espessura (remadas), Trapézio superior (encolhimento) e Lombar (hiperextensão).\n• Bíceps: Cabeça longa (banco inclinado), Curta (Scott) e Braquial/Antebraço (martelo/inversa).\n• Tríceps: Cabeça longa (francês), Lateral (pulley corda) e Medial (barra reta/supino fechado).\n• Inferiores: Reto femoral (extensora) + Vastos (agachamentos/leg), Posterior (flexora + stiff), Glúteo máx./méd., Adutores (adutora/sumô), Gastrocnêmio (em pé) e Sóleo (sentado).\n\nRegra de ouro: priorize multiarticulares, use isoladores para pontos fracos e evite repetir o mesmo ângulo no mesmo dia.`;
+      } else {
+        reply = `Entendi! Como estamos focando em ${state.program.profile.goal} (${state.program.profile.days}x/semana, nível ${state.program.profile.level}), você pode:\n• Dizer "trocar exercício" para substituir com estímulo semelhante;\n• Dizer "adicionar exercício" para incluir algo no treino;\n• Dizer "refazer programa" para gerar uma nova divisão preservando todo o histórico em Evolução.`;
+      }
+
+      state.chat.push({ role: 'coach', text: reply });
+      saveState();
+      render();
+      scrollChatBottom();
+    }
+
+    function scrollChatBottom() {
+      setTimeout(() => {
+        const box = document.getElementById('chat-messages');
+        if (box) box.scrollTop = box.scrollHeight;
+      }, 40);
+    }
+
+    // =========================================================================
+    // VIEW: EVOLUÇÃO (History strictly preserved across program rebuilds!)
+    // =========================================================================
+    function renderEvolucao() {
+      const totalWorkouts = state.history.length;
+      const totalSets = state.history.reduce((a, h) => a + (h.setsCompleted || 0), 0);
+      const totalVolume = state.history.reduce((a, h) => a + (h.totalVolume || 0), 0);
+      const loadedCount = Object.values(state.weights).filter(v => v !== '' && Number(v) > 0).length;
+
+      const historyHtml = totalWorkouts
+        ? state.history.slice(0, 15).map(h => {
+            const dt = new Date(h.date);
+            const dateStr = dt.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+            return `
+              <div class="bg-white rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-slate-900 truncate">Treino ${h.code} — ${h.title}</div>
+                  <div class="text-[11px] text-slate-500 mt-0.5">${dateStr} · ${h.setsCompleted} séries</div>
+                </div>
+                <div class="text-right shrink-0">
+                  <div class="text-xs font-extrabold text-brand-700">${h.totalVolume.toLocaleString('pt-BR')} kg</div>
+                  <div class="text-[10px] text-slate-400">volume total</div>
+                </div>
+              </div>
+            `;
+          }).join('')
+        : `
+          <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-6 text-center">
+            <div class="w-12 h-12 rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center mx-auto mb-2.5">
+              <i data-lucide="bar-chart-3" class="w-6 h-6"></i>
+            </div>
+            <h3 class="text-sm font-bold text-slate-800">Nenhum treino concluído ainda</h3>
+            <p class="text-xs text-slate-500 mt-1">Conclua um treino na aba <strong>Hoje</strong> (ou simule dados na aba <strong>Testes</strong>) para acompanhar gráficos de volume, consistência e estímulos.</p>
+          </div>
+        `;
+
+      return `
+        <div class="space-y-4">
+          <div class="grid grid-cols-2 gap-2.5">
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Treinos Feitos</div>
+              <div class="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">${totalWorkouts}</div>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Séries Totais</div>
+              <div class="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">${totalSets}</div>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Volume Acumulado</div>
+              <div class="text-lg font-extrabold text-brand-700 mt-1 tabular-nums">${totalVolume.toLocaleString('pt-BR')} kg</div>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Cargas Salvas</div>
+              <div class="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">${loadedCount}</div>
+            </div>
+          </div>
+
+          ${totalWorkouts ? `
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Volume por Sessão (kg)</h3>
+            <div class="relative h-52">
+              <canvas id="chart-volume"></canvas>
+            </div>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Séries por Grupo Muscular</h3>
+            <div class="relative h-56">
+              <canvas id="chart-muscles"></canvas>
+            </div>
+          </div>` : ''}
+
+          <div>
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Histórico Preservado</h3>
+            <div class="space-y-2">${historyHtml}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function initEvolucaoCharts() {
+      if (!state.history.length) return;
+      const volCanvas = document.getElementById('chart-volume');
+      if (volCanvas) {
+        if (volumeChart) volumeChart.destroy();
+        const recent = state.history.slice(0, 10).reverse();
+        volumeChart = new Chart(volCanvas, {
+          type: 'line',
+          data: {
+            labels: recent.map(h => `${h.code} (${new Date(h.date).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })})`),
+            datasets: [{
+              label: 'Volume (kg)',
+              data: recent.map(h => h.totalVolume),
+              borderColor: '#0D9488',
+              backgroundColor: 'rgba(13, 148, 136, 0.12)',
+              fill: true,
+              tension: 0.35,
+              pointRadius: 4,
+              pointBackgroundColor: '#0D9488'
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+              y: { beginAtZero: true, grid: { color: '#F1F5F9' }, ticks: { font: { size: 10 } } },
+              x: { grid: { display: false }, ticks: { font: { size: 10 } } }
+            }
+          }
+        });
+      }
+
+      const musCanvas = document.getElementById('chart-muscles');
+      if (musCanvas) {
+        if (evolutionChart) evolutionChart.destroy();
+        const counts = {};
+        state.history.forEach(h => (h.exercises || []).forEach(e => {
+          counts[e.muscle] = (counts[e.muscle] || 0) + (e.sets || 0);
+        }));
+        const labels = Object.keys(counts);
+        evolutionChart = new Chart(musCanvas, {
+          type: 'bar',
+          data: {
+            labels,
+            datasets: [{
+              label: 'Séries concluídas',
+              data: labels.map(l => counts[l]),
+              backgroundColor: '#0F172A',
+              borderRadius: 6
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            indexAxis: 'y',
+            plugins: { legend: { display: false } },
+            scales: {
+              x: { beginAtZero: true, grid: { color: '#F1F5F9' }, ticks: { font: { size: 10 } } },
+              y: { grid: { display: false }, ticks: { font: { size: 10 } } }
+            }
+          }
+        });
+      }
+    }
+
+    // =========================================================================
+    // VIEW: TESTES (Provisional testing field - Rule 5)
+    // =========================================================================
+    function renderTestes() {
+      return `
+        <div class="space-y-3.5">
+          <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4">
+            <div class="flex items-center gap-2 text-amber-800 font-bold text-sm">
+              <i data-lucide="flask-conical" class="w-4 h-4"></i>
+              <span>Campo de Testes (Provisório)</span>
+            </div>
+            <p class="text-xs text-amber-700 mt-1 leading-relaxed">Área rápida para testar o comportamento do Gym4Me, simular histórico, gerenciar exclusões definitivas e conectar opcionalmente sua chave da API Gemini.</p>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2.5">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">Integração Gemini API (Opcional)</h3>
+            <p class="text-[11px] text-slate-500">Sem chave, o Coach usa o motor local inteligente. Se colar uma chave do Google AI Studio, o Coach chama o Gemini diretamente.</p>
+            <input type="password" value="${escapeHtml(state.apiKey || '')}" onchange="setApiKey(this.value)" placeholder="AIza..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:border-brand-600 focus:outline-none bg-slate-50" />
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Ações de Teste</h3>
+            <button onclick="testExerciseDbCompatibility()" class="w-full py-2.5 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold flex items-center justify-between">
+              <span>Testar compatibilidade ExerciseDB (ao vivo)</span>
+              <i data-lucide="activity" class="w-4 h-4"></i>
+            </button>
+            <div id="edb-test-result" class="hidden text-[11px] bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-600"></div>
+            <button onclick="simulateWorkouts()" class="w-full py-2.5 px-3 rounded-xl bg-brand-50 hover:bg-brand-100 text-brand-800 text-xs font-bold flex items-center justify-between">
+              <span>Simular 3 treinos concluídos</span>
+              <i data-lucide="sparkles" class="w-4 h-4"></i>
+            </button>
+            <button onclick="exportStateJson()" class="w-full py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center justify-between">
+              <span>Copiar backup JSON dos dados</span>
+              <i data-lucide="copy" class="w-4 h-4"></i>
+            </button>
+            <button onclick="openResetConfirm()" class="w-full py-2.5 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold flex items-center justify-between">
+              <span>Zerar todos os dados de teste</span>
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+            </button>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Resumo Técnico</h3>
+            <div class="text-xs text-slate-600 space-y-1">
+              <div>Exercícios no banco: <strong>${EXERCISES.length}</strong></div>
+              <div>Shorts reais embutidos: <strong>${Object.keys(SHORT_IDS).length}</strong></div>
+              <div>Termos mapeados p/ ExerciseDB: <strong>${Object.keys(EXERCISEDB_EN_MAP).length}</strong></div>
+              <div>Grupos musculares cobertos: <strong>${MUSCLE_GROUPS.length}</strong></div>
+              <div>Excluídos definitivamente: <strong>${state.excludedExercises.length}</strong></div>
+              <div>Treinos salvos no histórico: <strong>${state.history.length}</strong></div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function setApiKey(val) {
+      state.apiKey = (val || '').trim();
+      saveState();
+      showToast(state.apiKey ? 'Chave Gemini salva localmente!' : 'Chave removida; usando motor local.', 'info');
+    }
+
+
+    async function testExerciseDbCompatibility() {
+      const el = document.getElementById('edb-test-result');
+      if (!el) return;
+      el.classList.remove('hidden');
+      el.textContent = 'Testando 5 exercícios principais no oss.exercisedb.dev...';
+      const sample = ['sup_incl_halter', 'puxada_frente', 'leg_press_45', 'elev_lat_halter', 'stiff_halter'];
+      const lines = [];
+      for (const id of sample) {
+        const q = EXERCISEDB_EN_MAP[id];
+        try {
+          const resp = await fetch(`https://oss.exercisedb.dev/api/v1/exercises/search?search=${encodeURIComponent(q)}&limit=1`);
+          if (!resp.ok) { lines.push(`✗ ${EX_MAP[id].name}: HTTP ${resp.status}`); continue; }
+          const json = await resp.json();
+          const item = json?.data?.[0];
+          lines.push(item ? `✓ ${EX_MAP[id].name} → "${item.name}"` : `○ ${EX_MAP[id].name}: sem match (${q})`);
+        } catch (e) {
+          lines.push(`✗ ${EX_MAP[id].name}: falha de conexão/CORS`);
+        }
+      }
+      el.innerHTML = lines.map(l => `<div>${escapeHtml(l)}</div>`).join('');
+    }
+
+    function simulateWorkouts() {
+      const now = Date.now();
+      for (let i = 2; i >= 0; i--) {
+        const w = state.program.workouts[i % state.program.workouts.length];
+        const exLog = w.items.map(it => {
+          const ex = EX_MAP[it.exerciseId];
+          const weight = 18 + (i * 2) + (ex.muscle === 'Quadríceps' ? 40 : ex.muscle === 'Costas' ? 25 : 0);
+          return { exerciseId: ex.id, name: ex.name, muscle: ex.muscle, stimulus: ex.stimulus, weight, sets: it.sets, reps: it.reps };
+        });
+        const vol = exLog.reduce((a, e) => a + e.weight * e.sets * 10, 0);
+        const sets = exLog.reduce((a, e) => a + e.sets, 0);
+        state.history.unshift({
+          id: 'sim_' + (now - i * 86400000),
+          date: new Date(now - i * 2 * 86400000).toISOString(),
+          code: w.code,
+          title: w.title,
+          programId: state.program.id,
+          totalVolume: Math.round(vol),
+          setsCompleted: sets,
+          exercises: exLog
+        });
+      }
+      saveState();
+      showToast('3 treinos simulados! Veja na aba Evolução.', 'success');
+      switchTab('evolucao');
+    }
+
+    function exportStateJson() {
+      const txt = JSON.stringify(state, null, 2);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => showToast('Backup JSON copiado!', 'success')).catch(() => fallbackCopy(txt));
+      } else {
+        fallbackCopy(txt);
+      }
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); showToast('Backup JSON copiado!', 'success'); } catch (e) { showToast('Não foi possível copiar.', 'error'); }
+      ta.remove();
+    }
+
+    function openResetConfirm() {
+      showModal(`
+        <h3 class="text-base font-extrabold text-slate-900">Zerar todos os dados?</h3>
+        <p class="text-xs text-slate-600 mt-1.5">Isso apaga histórico, cargas e exclusões definitivas e recria o programa padrão inicial.</p>
+        <div class="mt-4 flex gap-2">
+          <button onclick="closeModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 text-xs font-bold text-slate-700">Cancelar</button>
+          <button onclick="confirmFullReset()" class="flex-1 py-2.5 rounded-xl bg-rose-600 text-xs font-bold text-white">Zerar tudo</button>
+        </div>
+      `);
+    }
+
+    function confirmFullReset() {
+      state = createDefaultState();
+      saveState();
+      closeModal();
+      showToast('Gym4Me restaurado para o estado inicial!', 'info');
+      render();
+    }
+
+    // =========================================================================
+    // MODALS: Setup/Rebuild, Swap (3 reasons), Add Exercise
+    // =========================================================================
+    function showModal(innerHtml) {
+      document.getElementById('modal-root').innerHTML = `
+        <div class="fixed inset-0 z-[80] bg-slate-950/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-3" onclick="if(event.target===this)closeModal()">
+          <div class="w-full max-w-md bg-white rounded-3xl p-5 shadow-2xl max-h-[88vh] overflow-y-auto animate-in">
+            ${innerHtml}
+          </div>
+        </div>
+      `;
+      lucide.createIcons();
+    }
+
+    function closeModal() {
+      document.getElementById('modal-root').innerHTML = '';
+    }
+
+    function openSetupModal(isRebuild) {
+      const p = state.program.profile;
+      const doneCount = (state.program.completedInCycle || []).length;
+      showModal(`
+        <div class="flex items-start justify-between gap-2 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-slate-900">${isRebuild ? 'Refazer Programa' : 'Configurar Gym4Me'}</h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">${doneCount ? `Os ${doneCount} treino(s) concluído(s) continuam salvos em Evolução.` : 'Escolha sua frequência, nível e objetivo.'}</p>
+          </div>
+          <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <form onsubmit="applySetup(event)" class="space-y-4">
+          <div>
+            <label class="text-xs font-bold text-slate-700 block mb-1.5">Dias por semana</label>
+            <div class="grid grid-cols-5 gap-1.5">
+              ${[2,3,4,5,6].map(d => `
+                <label class="cursor-pointer">
+                  <input type="radio" name="days" value="${d}" class="peer sr-only" ${p.days === d ? 'checked' : ''} />
+                  <div class="py-2.5 text-center rounded-xl border border-slate-200 text-xs font-bold text-slate-700 peer-checked:bg-slate-900 peer-checked:text-white peer-checked:border-slate-900 transition">${d}x</div>
+                </label>
+              `).join('')}
+            </div>
+          </div>
+
+          <div>
+            <label class="text-xs font-bold text-slate-700 block mb-1.5">Seu nível</label>
+            <div class="grid grid-cols-3 gap-1.5">
+              ${['Iniciante', 'Intermediário', 'Avançado'].map(lvl => `
+                <label class="cursor-pointer">
+                  <input type="radio" name="level" value="${lvl}" class="peer sr-only" ${p.level === lvl ? 'checked' : ''} />
+                  <div class="py-2.5 text-center rounded-xl border border-slate-200 text-xs font-bold text-slate-700 peer-checked:bg-brand-600 peer-checked:text-white peer-checked:border-brand-600 transition">${lvl}</div>
+                </label>
+              `).join('')}
+            </div>
+          </div>
+
+          <div>
+            <label class="text-xs font-bold text-slate-700 block mb-1.5">Estrutura da divisão (não fica travada aos dias)</label>
+            <div class="grid grid-cols-2 gap-1.5">
+              ${[
+                ['auto', 'Automática (Coach)'],
+                ['AB', 'A/B em rodízio (2 treinos)'],
+                ['ABC', 'A/B/C em rodízio (3 treinos)'],
+                ['ABCD', 'A/B/C/D (4 treinos)']
+              ].map(([val, lbl]) => `
+                <label class="cursor-pointer">
+                  <input type="radio" name="splitType" value="${val}" class="peer sr-only" ${(p.splitType || 'auto') === val ? 'checked' : ''} />
+                  <div class="py-2 px-2 text-center rounded-xl border border-slate-200 text-[11px] font-bold text-slate-700 peer-checked:bg-slate-900 peer-checked:text-white peer-checked:border-slate-900 transition">${lbl}</div>
+                </label>
+              `).join('')}
+            </div>
+          </div>
+
+          <div>
+            <label class="text-xs font-bold text-slate-700 block mb-1.5">Objetivo principal</label>
+            <div class="grid grid-cols-2 gap-1.5">
+              ${['Hipertrofia', 'Força', 'Resistência', 'Saúde Articular'].map(g => `
+                <label class="cursor-pointer">
+                  <input type="radio" name="goal" value="${g}" class="peer sr-only" ${p.goal === g ? 'checked' : ''} />
+                  <div class="py-2.5 text-center rounded-xl border border-slate-200 text-xs font-bold text-slate-700 peer-checked:bg-brand-600 peer-checked:text-white peer-checked:border-brand-600 transition">${g}</div>
+                </label>
+              `).join('')}
+            </div>
+          </div>
+
+          <button type="submit" class="w-full py-3.5 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-sm shadow-md">
+            ${isRebuild ? 'Gerar Novo Programa (preservar histórico)' : 'Aplicar e Gerar Programa'}
+          </button>
+        </form>
+      `);
+    }
+
+    function applySetup(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const profile = {
+        days: Number(fd.get('days')),
+        level: fd.get('level'),
+        goal: fd.get('goal'),
+        splitType: fd.get('splitType') || 'auto'
+      };
+      const excludedIds = state.excludedExercises.map(x => x.id);
+      state.profile = profile;
+      state.program = generateProgram(profile, excludedIds);
+      state.activeWorkoutChecks = {};
+      state.selectedWorkoutCode = state.program.workouts[0].code;
+      state.chat.push({
+        role: 'coach',
+        text: `Novo programa criado: ${state.program.splitName} (${profile.days}x/sem · ${profile.level} · ${profile.goal}). Treinos já realizados continuam salvos em Evolução e os pendentes foram renovados!`
+      });
+      saveState();
+      closeModal();
+      showToast(`Programa ${state.program.splitName} criado!`, 'success');
+      switchTab('programa');
+    }
+
+    function openSwapPickerForWorkout(workoutCode) {
+      const w = state.program.workouts.find(x => x.code === workoutCode);
+      if (!w) return;
+      const btns = w.items.map(it => {
+        const ex = EX_MAP[it.exerciseId];
+        return `<button onclick="openSwapModal('${w.code}', '${it.uid}')" class="w-full text-left px-3 py-2.5 rounded-xl border border-slate-200 hover:border-brand-500 text-xs font-semibold text-slate-800 flex items-center justify-between">
+          <span>${ex.name}</span>
+          <span class="text-[10px] text-slate-400">${ex.muscle}</span>
+        </button>`;
+      }).join('');
+      showModal(`
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-extrabold text-slate-900">Qual exercício quer trocar? (Treino ${w.code})</h3>
+          <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+        <div class="space-y-2">${btns}</div>
+      `);
+    }
+
+    function openSwapModal(workoutCode, uid) {
+      const w = state.program.workouts.find(x => x.code === workoutCode);
+      const item = w?.items.find(i => i.uid === uid);
+      if (!item) return;
+      const current = EX_MAP[item.exerciseId];
+      const excludedSet = new Set(state.excludedExercises.map(x => x.id));
+      const inWorkoutSet = new Set(w.items.map(i => i.exerciseId));
+
+      const pool = EXERCISES.filter(e =>
+        e.muscle === current.muscle &&
+        e.id !== current.id &&
+        !excludedSet.has(e.id) &&
+        !inWorkoutSet.has(e.id)
+      );
+
+      // Equivalentes REAIS: mesma porção anatômica (e.sub === current.sub)
+      const exactMatches = pool.filter(e => e.sub === current.sub);
+      exactMatches.sort((a, b) => {
+        const sc = x => (x.pattern === current.pattern ? 2 : 0) + (x.stimulus === current.stimulus ? 1 : 0);
+        return sc(b) - sc(a);
+      });
+
+      // Outras porções do mesmo grupo (separadas para não misturar com equivalentes diretos)
+      const otherSubsInWorkout = new Set(w.items.filter(i => i.uid !== uid).map(i => EX_MAP[i.exerciseId]?.sub));
+      const otherMatches = pool.filter(e => e.sub !== current.sub);
+      otherMatches.sort((a, b) => (!otherSubsInWorkout.has(a.sub) ? -1 : 1) - (!otherSubsInWorkout.has(b.sub) ? -1 : 1));
+
+      const renderOption = (s, isExact) => {
+        const hasShort = !!SHORT_IDS[s.id];
+        const thumb = hasShort ? `https://i.ytimg.com/vi/${SHORT_IDS[s.id]}/default.jpg` : '';
+        return `
+        <div class="w-full p-2.5 rounded-xl border ${isExact ? 'border-emerald-200 bg-emerald-50/25 hover:border-brand-600' : 'border-slate-200 hover:border-brand-500'} hover:bg-brand-50/30 transition flex items-center justify-between gap-2">
+          <button type="button" onclick="confirmSwap('${workoutCode}', '${uid}', '${s.id}')" class="flex-1 min-w-0 text-left flex items-center gap-2.5">
+            ${renderExerciseThumb(s, 'w-11 h-11')}
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-bold text-slate-900 truncate">${s.name}</div>
+              <div class="flex items-center gap-1 mt-0.5 flex-wrap">
+                <span class="px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${isExact ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}">${s.sub}</span>
+                ${stimulusBadge(s.stimulus)}
+              </div>
+              <div class="text-[10px] text-slate-500 truncate mt-0.5">${s.equipment}</div>
+            </div>
+          </button>
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" onclick="event.stopPropagation(); openShortsOverlay('${s.id}')" class="w-9 h-9 rounded-xl ${hasShort ? 'bg-rose-50 text-rose-600 hover:bg-rose-100' : 'bg-slate-100 text-slate-600 hover:bg-brand-50 hover:text-brand-700'} flex items-center justify-center transition" title="Ver prévia rápida antes de escolher">
+              <i data-lucide="play" class="w-4 h-4 ${hasShort ? 'fill-rose-600' : ''}"></i>
+            </button>
+            <button type="button" onclick="confirmSwap('${workoutCode}', '${uid}', '${s.id}')" class="w-8 h-9 rounded-xl text-slate-400 hover:text-brand-700 flex items-center justify-center" title="Escolher este exercício">
+              <i data-lucide="arrow-right" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>`;
+      };
+
+      const exactHtml = exactMatches.length
+        ? exactMatches.map(x => renderOption(x, true)).join('')
+        : `<p class="text-xs text-slate-500 p-3 bg-slate-50 rounded-xl">Nenhum outro exercício da exata mesma porção (${current.sub}) disponível fora do treino/exclusões. Veja outras porções abaixo.</p>`;
+
+      const otherHtml = otherMatches.length
+        ? `
+          <details class="mt-3 pt-2 border-t border-slate-100">
+            <summary class="text-[11px] font-bold text-slate-500 cursor-pointer hover:text-slate-800 py-1">
+              Ver outras porções de ${current.muscle} (${otherMatches.length})
+            </summary>
+            <div class="space-y-2 mt-2">${otherMatches.map(x => renderOption(x, false)).join('')}</div>
+          </details>
+        `
+        : '';
+
+      showModal(`
+        <div class="flex items-start justify-between gap-2 mb-3">
+          <div>
+            <span class="text-[10px] font-bold uppercase tracking-wider text-amber-600">Trocar exercício</span>
+            <h3 class="text-sm font-extrabold text-slate-900 mt-0.5">${current.name}</h3>
+            <p class="text-[11px] text-slate-500">${current.muscle} · <strong>${current.sub}</strong> · ${current.stimulus}</p>
+          </div>
+          <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center shrink-0"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+
+        <div class="mb-3.5">
+          <div class="text-xs font-bold text-slate-700 mb-2">Qual o motivo da troca?</div>
+          <div class="space-y-1.5 text-xs">
+            <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 cursor-pointer has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50">
+              <input type="radio" name="swap_reason" value="equipamento" checked class="accent-brand-600" />
+              <span>Não é possível realizar nesta academia</span>
+            </label>
+            <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 cursor-pointer has-[:checked]:border-rose-500 has-[:checked]:bg-rose-50">
+              <input type="radio" name="swap_reason" value="lesao" class="accent-rose-600" />
+              <span><strong>Dor, lesão ou não adaptação</strong> (remove definitivamente)</span>
+            </label>
+            <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 cursor-pointer has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50">
+              <input type="radio" name="swap_reason" value="variar" class="accent-brand-600" />
+              <span>Quero algo diferente neste treino</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="text-xs font-bold text-emerald-800 mb-2">Equivalentes exatos (${current.sub}):</div>
+        <div class="space-y-2">${exactHtml}</div>
+        ${otherHtml}
+      `);
+    }
+
+    function confirmSwap(workoutCode, uid, newExId) {
+      const reasonEl = document.querySelector('input[name="swap_reason"]:checked');
+      const reason = reasonEl ? reasonEl.value : 'variar';
+      const w = state.program.workouts.find(x => x.code === workoutCode);
+      const item = w?.items.find(i => i.uid === uid);
+      if (!item) return;
+
+      const oldEx = EX_MAP[item.exerciseId];
+      const newEx = EX_MAP[newExId];
+
+      if (reason === 'lesao' && oldEx) {
+        if (!state.excludedExercises.some(e => e.id === oldEx.id)) {
+          state.excludedExercises.push({
+            id: oldEx.id,
+            name: oldEx.name,
+            reason: 'Dor, lesão ou não adaptação',
+            date: new Date().toISOString()
+          });
+        }
+      }
+
+      item.exerciseId = newExId;
+      item.reps = getRepsScheme(state.program.profile.goal, newEx.stimulus);
+      delete state.activeWorkoutChecks[uid];
+
+      saveState();
+      closeModal();
+      if (reason === 'lesao') {
+        showToast(`${oldEx.name} excluído definitivamente. Trocado por ${newEx.name}!`, 'warning');
+      } else {
+        showToast(`Trocado por ${newEx.name}!`, 'success');
+      }
+      render();
+    }
+
+    function openAddExerciseModal(workoutCode) {
+      const w = state.program.workouts.find(x => x.code === workoutCode);
+      if (!w) return;
+      const excludedSet = new Set(state.excludedExercises.map(x => x.id));
+      const inWorkoutSet = new Set(w.items.map(i => i.exerciseId));
+      const available = EXERCISES.filter(e => !excludedSet.has(e.id) && !inWorkoutSet.has(e.id));
+
+      const opts = available.map(e => `
+        <div class="add-ex-row w-full p-2 rounded-xl border border-slate-200 hover:border-brand-600 transition flex items-center justify-between gap-2" data-muscle="${e.muscle}">
+          <button type="button" onclick="addExerciseToWorkout('${workoutCode}', '${e.id}')" class="flex-1 min-w-0 text-left flex items-center gap-2">
+            ${renderExerciseThumb(e, 'w-10 h-10')}
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-bold text-slate-900 truncate">${e.name}</div>
+              <div class="text-[10px] text-slate-500 truncate mt-0.5">${e.muscle} · ${e.sub} · ${e.equipment}</div>
+            </div>
+          </button>
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" onclick="event.stopPropagation(); openShortsOverlay('${e.id}')" class="w-8 h-8 rounded-lg ${SHORT_IDS[e.id] ? 'bg-rose-50 text-rose-600' : 'bg-slate-100 text-slate-600'} flex items-center justify-center" title="Ver execução">
+              <i data-lucide="play" class="w-3.5 h-3.5 ${SHORT_IDS[e.id] ? 'fill-rose-600' : ''}"></i>
+            </button>
+            <button type="button" onclick="addExerciseToWorkout('${workoutCode}', '${e.id}')" class="w-8 h-8 rounded-lg bg-brand-50 text-brand-700 hover:bg-brand-100 flex items-center justify-center" title="Adicionar">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+      `).join('');
+
+      showModal(`
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-sm font-extrabold text-slate-900">Adicionar ao Treino ${workoutCode}</h3>
+          <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+        <select onchange="filterAddExercises(this.value)" class="w-full mb-3 px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-slate-50">
+          <option value="">Todos os grupos musculares</option>
+          ${MUSCLE_GROUPS.map(m => `<option value="${m}">${m}</option>`).join('')}
+        </select>
+        <div class="space-y-1.5 max-h-[55vh] overflow-y-auto">${opts}</div>
+      `);
+    }
+
+    function filterAddExercises(muscle) {
+      document.querySelectorAll('.add-ex-row').forEach(el => {
+        el.style.display = (!muscle || el.dataset.muscle === muscle) ? 'flex' : 'none';
+      });
+    }
+
+    function addExerciseToWorkout(workoutCode, exId) {
+      const w = state.program.workouts.find(x => x.code === workoutCode);
+      const ex = EX_MAP[exId];
+      if (!w || !ex) return;
+      w.items.push({
+        uid: workoutCode + '_' + exId + '_' + Math.random().toString(36).slice(2, 6),
+        exerciseId: exId,
+        sets: 3,
+        reps: getRepsScheme(state.program.profile.goal, ex.stimulus),
+        rir: getRirTarget(state.program.profile.level, state.program.profile.goal),
+        note: ''
+      });
+      saveState();
+      closeModal();
+      showToast(`${ex.name} adicionado ao Treino ${workoutCode}!`, 'success');
+      render();
+    }
+
+    // =========================================================================
+    // FULL-SCREEN IN-APP EXECUTION / YOUTUBE SHORTS OVERLAY (Rule 4)
+    // =========================================================================
+    let shortsActiveTab = 'yt';
+
+    function openShortsOverlay(exId) {
+      const ex = EX_MAP[exId];
+      if (!ex) return;
+      currentShortsExId = exId;
+      shortsActiveTab = SHORT_IDS[exId] ? 'yt' : 'gif';
+      document.getElementById('shorts-badge').textContent = `${ex.muscle} · ${ex.sub} · ${ex.stimulus}`;
+      document.getElementById('shorts-title').textContent = ex.name;
+      renderShortsOverlayBody(ex);
+      document.getElementById('shorts-overlay').classList.remove('hidden');
+      lucide.createIcons();
+      if (shortsActiveTab === 'gif') loadExerciseDbGif(ex.id);
+    }
+
+    function mountYtEmbed(vidId, title) {
+      const wrap = document.getElementById('yt-player-wrap');
+      if (!wrap) return;
+      wrap.innerHTML = `
+        <div class="rounded-2xl overflow-hidden bg-black border border-slate-800 aspect-[9/14] max-h-[50vh] mx-auto w-full max-w-[300px]">
+          <iframe src="https://www.youtube-nocookie.com/embed/${vidId}?rel=0&playsinline=1" referrerpolicy="strict-origin-when-cross-origin" class="w-full h-full" title="${title}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+        </div>
+        <a href="https://www.youtube.com/shorts/${vidId}" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center justify-center gap-2 transition">
+          <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+          <span>Se der Erro 153, abrir no YouTube</span>
+        </a>
+      `;
+      lucide.createIcons();
+    }
+
+    function switchShortsTab(tab) {
+      if (!currentShortsExId) return;
+      shortsActiveTab = tab;
+      const ex = EX_MAP[currentShortsExId];
+      renderShortsOverlayBody(ex);
+      lucide.createIcons();
+      if (tab === 'gif') loadExerciseDbGif(ex.id);
+    }
+
+    function renderShortsOverlayBody(ex) {
+      const vidId = SHORT_IDS[ex.id];
+      const ytSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(ex.shortsQuery + ' #shorts')}`;
+      const ytWatchUrl = vidId ? `https://www.youtube.com/watch?v=${vidId}` : ytSearchUrl;
+
+      const tabsHtml = `
+        <div class="grid grid-cols-2 gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800">
+          <button onclick="switchShortsTab('yt')" class="py-2 rounded-lg text-xs font-bold transition ${shortsActiveTab === 'yt' ? 'bg-rose-600 text-white' : 'text-slate-400 hover:text-white'}">
+            YouTube Shorts ${vidId ? '✓' : ''}
+          </button>
+          <button onclick="switchShortsTab('gif')" class="py-2 rounded-lg text-xs font-bold transition ${shortsActiveTab === 'gif' ? 'bg-brand-600 text-white' : 'text-slate-400 hover:text-white'}">
+            GIF ExerciseDB
+          </button>
+        </div>
+      `;
+
+      let mediaHtml = '';
+      if (shortsActiveTab === 'yt') {
+        if (vidId) {
+          const shortsUrl = `https://www.youtube.com/shorts/${vidId}`;
+          const thumbUrl = `https://i.ytimg.com/vi/${vidId}/hqdefault.jpg`;
+          mediaHtml = `
+            <div id="yt-player-wrap" class="space-y-2.5">
+              <a href="${shortsUrl}" target="_blank" rel="noopener noreferrer" class="relative block rounded-2xl overflow-hidden bg-slate-900 border border-slate-700 aspect-[9/13] max-h-[46vh] mx-auto w-full max-w-[290px] group shadow-lg">
+                <img src="${thumbUrl}" alt="${escapeHtml(ex.name)}" class="w-full h-full object-cover opacity-90 group-hover:opacity-100 group-hover:scale-[1.02] transition" />
+                <div class="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent flex flex-col items-center justify-center">
+                  <div class="w-16 h-16 rounded-full bg-rose-600/95 group-hover:bg-rose-500 shadow-xl flex items-center justify-center transition">
+                    <i data-lucide="play" class="w-7 h-7 text-white fill-white ml-0.5"></i>
+                  </div>
+                  <span class="mt-3 px-3 py-1 rounded-full bg-black/70 text-[11px] font-bold text-white">Assistir Short Real no YouTube</span>
+                </div>
+              </a>
+              <div class="grid grid-cols-2 gap-2">
+                <a href="${shortsUrl}" target="_blank" rel="noopener noreferrer" class="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                  <span>Abrir Short</span>
+                </a>
+                <button onclick="mountYtEmbed('${vidId}', '${escapeHtml(ex.name).replace(/'/g, '')}')" class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="tv-minimal-play" class="w-3.5 h-3.5"></i>
+                  <span>Player embutido</span>
+                </button>
+              </div>
+              <p class="text-[10px] text-slate-400 text-center leading-relaxed">No app publicado (Netlify/Vercel/PWA), o player embutido toca direto aqui. Neste preview, se aparecer <strong>Erro 153</strong>, é por restrição de cabeçalho do preview — use <strong>Abrir Short</strong>.</p>
+            </div>
+          `;
+        } else {
+          mediaHtml = `
+            <div class="rounded-2xl bg-slate-900 border border-slate-800 p-5 text-center space-y-3">
+              <i data-lucide="youtube" class="w-8 h-8 text-rose-500 mx-auto"></i>
+              <p class="text-xs text-slate-300 leading-relaxed">Ainda não há um Short fixo mapeado para <strong>${escapeHtml(ex.name)}</strong>. Toque abaixo para ver Shorts reais da execução.</p>
+              <a href="${ytSearchUrl}" target="_blank" rel="noopener noreferrer" class="w-full py-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center justify-center gap-2">
+                <i data-lucide="play" class="w-4 h-4"></i>
+                <span>Buscar Shorts de ${escapeHtml(ex.name)}</span>
+              </a>
+            </div>
+          `;
+        }
+      } else {
+        mediaHtml = `
+          <div id="edb-media-box" class="rounded-2xl bg-slate-900 border border-slate-800 p-4 min-h-[220px] flex flex-col items-center justify-center text-center gap-2">
+            <div class="w-6 h-6 border-2 border-brand-500 border-t-transparent rounded-full animate-spin"></div>
+            <span class="text-xs text-slate-400">Buscando GIF real no ExerciseDB...</span>
+          </div>
+        `;
+      }
+
+      document.getElementById('shorts-body').innerHTML = `
+        ${tabsHtml}
+        ${mediaHtml}
+        <div class="rounded-2xl bg-slate-900 border border-slate-800 p-4 space-y-2.5">
+          <h4 class="text-xs font-bold uppercase tracking-wider text-brand-500">Execução Rápida</h4>
+          <p class="text-xs text-slate-200 leading-relaxed">${ex.cues}</p>
+          <div class="pt-2 border-t border-slate-800">
+            <h4 class="text-[11px] font-bold text-emerald-400 mb-1">Dica de Fisioterapia</h4>
+            <p class="text-xs text-slate-300 leading-relaxed">${ex.physio}</p>
+          </div>
+        </div>
+      `;
+    }
+
+    async function loadExerciseDbGif(exId) {
+      const box = document.getElementById('edb-media-box');
+      if (!box) return;
+      const ex = EX_MAP[exId];
+      const q = EXERCISEDB_EN_MAP[exId] || ex.name;
+
+      if (exerciseDbCache[exId]) {
+        renderExerciseDbResult(box, exerciseDbCache[exId], ex, q);
+        return;
+      }
+
+      try {
+        const ctrl = new AbortController();
+        const tid = setTimeout(() => ctrl.abort(), 5000);
+        const url = `https://oss.exercisedb.dev/api/v1/exercises/search?search=${encodeURIComponent(q)}&limit=1`;
+        const resp = await fetch(url, { signal: ctrl.signal });
+        clearTimeout(tid);
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const json = await resp.json();
+        const item = json?.data?.[0];
+        if (item && item.gifUrl) {
+          exerciseDbCache[exId] = item;
+          renderExerciseDbResult(box, item, ex, q);
+          return;
+        }
+        throw new Error('Sem resultado');
+      } catch (err) {
+        box.innerHTML = `
+          <div class="space-y-2">
+            <div class="text-xs font-bold text-amber-400">GIF do ExerciseDB indisponível no momento</div>
+            <p class="text-[11px] text-slate-400 leading-relaxed">Termo buscado: <code>${escapeHtml(q)}</code>. O servidor público <em>oss.exercisedb.dev</em> está sujeito a instabilidade ou bloqueio de mídia. Use a aba <strong>YouTube Shorts</strong> para ver a execução real em vídeo.</p>
+            <button onclick="switchShortsTab('yt')" class="mt-1 px-3 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold">Abrir YouTube Shorts</button>
+          </div>
+        `;
+      }
+    }
+
+    function handleEdbImgError(img) {
+      const div = document.createElement('div');
+      div.className = 'text-xs text-amber-400 p-3';
+      div.textContent = 'O link externo do GIF no ExerciseDB gratuito falhou ao carregar. Use a aba YouTube Shorts para ver o vídeo real!';
+      img.replaceWith(div);
+    }
+
+    function renderExerciseDbResult(box, item, ex, q) {
+      box.innerHTML = `
+        <img src="${escapeHtml(item.gifUrl)}" alt="${escapeHtml(item.name)}" class="max-h-60 rounded-xl bg-white p-1 mx-auto" onerror="handleEdbImgError(this)" />
+        <div class="text-[11px] text-slate-400 mt-1">Match ExerciseDB: <strong class="text-slate-200">${escapeHtml(item.name)}</strong> (${escapeHtml(q)})</div>
+        <div class="text-[10px] text-slate-500">Fonte: ExerciseDB V1 (uso não comercial)</div>
+      `;
+    }
+
+    function closeShortsOverlay() {
+      document.getElementById('shorts-overlay').classList.add('hidden');
+      currentShortsExId = null;
+    }
+
+    // =========================================================================
+    // MAIN RENDER LOOP
+    // =========================================================================
+    function render() {
+      updateHeader();
+      updateNav();
+      const main = document.getElementById('main-content');
+      if (state.activeTab === 'hoje') main.innerHTML = renderHoje();
+      else if (state.activeTab === 'programa') main.innerHTML = renderPrograma();
+      else if (state.activeTab === 'coach') main.innerHTML = renderCoach();
+      else if (state.activeTab === 'evolucao') main.innerHTML = renderEvolucao();
+      else if (state.activeTab === 'testes') main.innerHTML = renderTestes();
+      lucide.createIcons();
+      if (state.activeTab === 'evolucao') initEvolucaoCharts();
+      if (state.activeTab === 'coach') scrollChatBottom();
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      render();
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      }
+    });
+  </script>
+</body>
+</html>
