@@ -1006,6 +1006,9 @@
                 <button onclick="openSwapModal('${workout.code}', '${item.uid}')" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-amber-50 text-slate-700 hover:text-amber-700 flex items-center justify-center transition" title="Trocar exercício">
                   <i data-lucide="repeat" class="w-4 h-4"></i>
                 </button>
+                <button onclick="confirmRemoveExercise('${workout.code}', '${item.uid}')" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center transition" title="Remover deste treino">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
               </div>
             </div>
 
@@ -1446,7 +1449,7 @@
                 <button onclick="openSwapModal('${w.code}', '${it.uid}')" class="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-slate-100 hover:bg-amber-50 text-slate-600 hover:text-amber-700 flex items-center justify-center" title="Trocar">
                   <i data-lucide="repeat" class="w-3.5 h-3.5"></i>
                 </button>
-                <button onclick="removeExercise('${w.code}', '${it.uid}')" class="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center" title="Remover">
+                <button onclick="confirmRemoveExercise('${w.code}', '${it.uid}')" class="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center" title="Remover deste treino">
                   <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                 </button>
               </div>
@@ -1518,6 +1521,31 @@
           </div>` : ''}
         </div>
       `;
+    }
+
+    function confirmRemoveExercise(workoutCode, uid) {
+      const w = state.program.workouts.find(x => x.code === workoutCode);
+      if (!w) return;
+      const item = w.items.find(i => i.uid === uid);
+      if (!item) return;
+      if (w.items.length <= 1) {
+        showToast('Mantenha pelo menos 1 exercício no treino.', 'warning');
+        return;
+      }
+      const ex = EX_MAP[item.exerciseId];
+      showModal(`
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-extrabold text-slate-900">Remover deste treino?</h3>
+          <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center shrink-0"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+        <p class="text-xs text-slate-600 leading-relaxed mb-4">
+          <strong class="text-slate-900">${ex ? ex.name : 'Este exercício'}</strong> será removido apenas do <strong>Treino ${workoutCode}</strong>. Ele continua disponível no catálogo para trocas ou adições futuras.
+        </p>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="closeModal()" class="flex-1 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">Cancelar</button>
+          <button type="button" onclick="closeModal(); removeExercise('${workoutCode}', '${uid}')" class="flex-1 h-10 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">Remover</button>
+        </div>
+      `);
     }
 
     function removeExercise(workoutCode, uid) {
