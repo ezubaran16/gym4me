@@ -2328,25 +2328,25 @@
         const hasShort = !!SHORT_IDS[s.id];
         const thumb = hasShort ? `https://i.ytimg.com/vi/${SHORT_IDS[s.id]}/default.jpg` : '';
         return `
-        <div class="w-full p-2.5 rounded-xl border ${isExact ? 'border-emerald-200 bg-emerald-50/25 hover:border-brand-600' : 'border-slate-200 hover:border-brand-500'} hover:bg-brand-50/30 transition overflow-hidden flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-2">
-          <button type="button" onclick="confirmSwap('${workoutCode}', '${uid}', '${s.id}')" class="w-full sm:flex-1 min-w-0 text-left flex items-start sm:items-center gap-2.5">
+        <div class="w-full p-3 rounded-xl border ${isExact ? 'border-emerald-200 bg-emerald-50/25 hover:border-brand-600' : 'border-slate-200 hover:border-brand-500'} hover:bg-brand-50/30 transition overflow-hidden flex flex-col gap-2.5">
+          <div class="w-full min-w-0 flex items-start gap-2.5">
             ${renderExerciseThumb(s, 'w-11 h-11 shrink-0')}
-            <div class="min-w-0 flex-1">
-              <div class="text-xs font-bold text-slate-900 leading-snug line-clamp-2 sm:line-clamp-none sm:truncate">${s.name}</div>
+            <div role="button" tabindex="0" onclick="confirmSwap('${workoutCode}', '${uid}', '${s.id}')" class="min-w-0 flex-1 text-left cursor-pointer">
+              <div class="text-xs font-bold text-slate-900 leading-snug line-clamp-2">${s.name}</div>
               <div class="flex items-center gap-1 mt-1 flex-wrap">
                 <span class="px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${isExact ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'} whitespace-nowrap">${s.sub}</span>
                 ${stimulusBadge(s.stimulus)}
               </div>
               <div class="text-[10px] text-slate-500 mt-0.5 leading-snug">${s.equipment}</div>
             </div>
-          </button>
-          <div class="flex items-center gap-2 pl-[54px] sm:pl-0 shrink-0 w-full sm:w-auto">
-            <button type="button" onclick="event.stopPropagation(); openShortsOverlay('${s.id}')" class="h-9 px-3 sm:px-0 sm:w-9 rounded-xl ${hasShort ? 'bg-rose-50 text-rose-600 hover:bg-rose-100' : 'bg-slate-100 text-slate-600 hover:bg-brand-50 hover:text-brand-700'} text-[11px] font-bold flex items-center justify-center gap-1.5 transition" title="Ver prévia rápida antes de escolher">
+          </div>
+          <div class="flex items-center gap-2 pl-[54px] w-full">
+            <button type="button" onclick="openShortsOverlay('${s.id}')" class="h-9 px-3 rounded-xl ${hasShort ? 'bg-rose-50 text-rose-600 hover:bg-rose-100' : 'bg-slate-100 text-slate-600 hover:bg-brand-50 hover:text-brand-700'} text-[11px] font-bold flex items-center justify-center gap-1.5 transition shrink-0" title="Ver prévia rápida antes de escolher">
               <i data-lucide="play" class="w-3.5 h-3.5 ${hasShort ? 'fill-rose-600' : ''}"></i>
-              <span class="sm:hidden">Ver execução</span>
+              <span>Ver execução</span>
             </button>
-            <button type="button" onclick="confirmSwap('${workoutCode}', '${uid}', '${s.id}')" class="flex-1 sm:flex-none h-9 px-3 sm:px-0 sm:w-8 rounded-xl bg-brand-600 sm:bg-transparent text-white sm:text-slate-400 hover:bg-brand-700 sm:hover:text-brand-700 text-[11px] font-bold flex items-center justify-center gap-1 transition" title="Escolher este exercício">
-              <span class="sm:hidden">Escolher</span>
+            <button type="button" onclick="confirmSwap('${workoutCode}', '${uid}', '${s.id}')" class="flex-1 h-9 px-3 rounded-xl bg-brand-600 text-white hover:bg-brand-700 text-[11px] font-bold flex items-center justify-center gap-1 transition" title="Escolher este exercício">
+              <span>Escolher</span>
               <i data-lucide="arrow-right" class="w-4 h-4"></i>
             </button>
           </div>
@@ -2445,22 +2445,22 @@
       const available = EXERCISES.filter(e => !excludedSet.has(e.id) && !inWorkoutSet.has(e.id));
 
       const opts = available.map(e => `
-        <div class="add-ex-row w-full p-2.5 rounded-xl border border-slate-200 hover:border-brand-600 transition overflow-hidden flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2" data-muscle="${e.muscle}">
-          <button type="button" onclick="addExerciseToWorkout('${workoutCode}', '${e.id}')" class="w-full sm:flex-1 min-w-0 text-left flex items-start sm:items-center gap-2.5">
+        <div class="add-ex-row w-full p-2.5 rounded-xl border border-slate-200 hover:border-brand-600 transition overflow-hidden flex flex-col gap-2" data-muscle="${e.muscle}">
+          <div class="w-full min-w-0 flex items-start gap-2.5">
             ${renderExerciseThumb(e, 'w-10 h-10 shrink-0')}
-            <div class="min-w-0 flex-1">
-              <div class="text-xs font-bold text-slate-900 leading-snug line-clamp-2 sm:line-clamp-none sm:truncate">${e.name}</div>
+            <div role="button" tabindex="0" onclick="addExerciseToWorkout('${workoutCode}', '${e.id}')" class="min-w-0 flex-1 text-left cursor-pointer">
+              <div class="text-xs font-bold text-slate-900 leading-snug line-clamp-2">${e.name}</div>
               <div class="text-[10px] text-slate-500 mt-0.5 leading-snug">${e.muscle} · ${e.sub} · ${e.equipment}</div>
             </div>
-          </button>
-          <div class="flex items-center gap-2 pl-[50px] sm:pl-0 shrink-0 w-full sm:w-auto">
-            <button type="button" onclick="event.stopPropagation(); openShortsOverlay('${e.id}')" class="h-8 px-2.5 sm:px-0 sm:w-8 rounded-lg ${SHORT_IDS[e.id] ? 'bg-rose-50 text-rose-600' : 'bg-slate-100 text-slate-600'} text-[11px] font-bold flex items-center justify-center gap-1" title="Ver execução">
+          </div>
+          <div class="flex items-center gap-2 pl-[50px] w-full">
+            <button type="button" onclick="openShortsOverlay('${e.id}')" class="h-8 px-3 rounded-lg ${SHORT_IDS[e.id] ? 'bg-rose-50 text-rose-600' : 'bg-slate-100 text-slate-600'} text-[11px] font-bold flex items-center justify-center gap-1 shrink-0" title="Ver execução">
               <i data-lucide="play" class="w-3.5 h-3.5 ${SHORT_IDS[e.id] ? 'fill-rose-600' : ''}"></i>
-              <span class="sm:hidden">Ver</span>
+              <span>Ver</span>
             </button>
-            <button type="button" onclick="addExerciseToWorkout('${workoutCode}', '${e.id}')" class="flex-1 sm:flex-none h-8 px-3 sm:px-0 sm:w-8 rounded-lg bg-brand-600 sm:bg-brand-50 text-white sm:text-brand-700 hover:bg-brand-700 sm:hover:bg-brand-100 text-[11px] font-bold flex items-center justify-center gap-1" title="Adicionar">
+            <button type="button" onclick="addExerciseToWorkout('${workoutCode}', '${e.id}')" class="flex-1 h-8 px-3 rounded-lg bg-brand-600 text-white hover:bg-brand-700 text-[11px] font-bold flex items-center justify-center gap-1" title="Adicionar">
               <i data-lucide="plus" class="w-4 h-4"></i>
-              <span class="sm:hidden">Adicionar</span>
+              <span>Adicionar</span>
             </button>
           </div>
         </div>
