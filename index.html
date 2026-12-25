@@ -2463,20 +2463,42 @@
       render();
     }
 
-    function rankAddCandidate(e, ctx) {
-      const subs = ctx.subsByMuscle[e.muscle] || new Set();
-      const stims = ctx.stimsByMuscle[e.muscle] || new Set();
+    function rankAddCandidate(e, subsByMuscle, stimsByMuscle, scopeLabel) {
+      const subs = subsByMuscle[e.muscle] || new Set();
+      const stims = stimsByMuscle[e.muscle] || new Set();
       if (!subs.has(e.sub)) {
         return { tier: 0, label: 'Complementar', cls: 'bg-emerald-100 text-emerald-800' };
       }
       if (!stims.has(e.stimulus)) {
         return { tier: 1, label: 'Estímulo novo', cls: 'bg-sky-100 text-sky-800' };
       }
-      return { tier: 2, label: 'Já coberto hoje', cls: 'bg-slate-100 text-slate-500' };
+      return {
+        tier: 2,
+        label: scopeLabel === 'program' ? 'Já coberto no ciclo' : 'Já coberto hoje',
+        cls: 'bg-slate-100 text-slate-500'
+      };
     }
 
     let addModalWorkoutCode = null;
     let addModalContext = null;
+
+    function buildCoverageMaps(workouts) {
+      const subsByMuscle = {};
+      const stimsByMuscle = {};
+      const countByMuscle = {};
+      workouts.forEach(wk => {
+        (wk.items || []).forEach(it => {
+          const ex = EX_MAP[it.exerciseId];
+          if (!ex) return;
+          if (!subsByMuscle[ex.muscle]) subsByMuscle[ex.muscle] = new Set();
+          if (!stimsByMuscle[ex.muscle]) stimsByMuscle[ex.muscle] = new Set();
+          subsByMuscle[ex.muscle].add(ex.sub);
+          stimsByMuscle[ex.muscle].add(ex.stimulus);
+          countByMuscle[ex.muscle] = (countByMuscle[ex.muscle] || 0) + 1;
+        });
+      });
+      return { subsByMuscle, stimsByMuscle, countByMuscle };
+    }
 
     function openAddExerciseModal(workoutCode) {
       const w = state.program.workouts.find(x => x.code === workoutCode);
@@ -2485,33 +2507,26 @@
       const excludedSet = new Set(state.excludedExercises.map(x => x.id));
       const inWorkoutSet = new Set(w.items.map(i => i.exerciseId));
 
-      const subsByMuscle = {};
-      const stimsByMuscle = {};
-      const countByMuscle = {};
-      w.items.forEach(it => {
-        const ex = EX_MAP[it.exerciseId];
-        if (!ex) return;
-        if (!subsByMuscle[ex.muscle]) subsByMuscle[ex.muscle] = new Set();
-        if (!stimsByMuscle[ex.muscle]) stimsByMuscle[ex.muscle] = new Set();
-        subsByMuscle[ex.muscle].add(ex.sub);
-        stimsByMuscle[ex.muscle].add(ex.stimulus);
-        countByMuscle[ex.muscle] = (countByMuscle[ex.muscle] || 0) + 1;
-      });
-      addModalContext = { subsByMuscle, stimsByMuscle, countByMuscle, estMin: estimateWorkoutMinutes(w) };
+      const dayCov = buildCoverageMaps([w]);
+      const progCov = buildCoverageMaps(state.program.workouts);
+      addModalContext = {
+        day: dayCov,
+        program: progCov,
+        estMin: estimateWorkoutMinutes(w)
+      };
 
-      const available = EXERCISES
-        .filter(e => !excludedSet.has(e.id) && !inWorkoutSet.has(e.id))
-        .map(e => ({ ex: e, rank: rankAddCandidate(e, addModalContext) }))
-        .sort((a, b) => a.rank.tier - b.rank.tier || a.ex.muscle.localeCompare(b.ex.muscle) || a.ex.name.localeCompare(b.ex.name));
+      const available = EXERCISES.filter(e => !excludedSet.has(e.id) && !inWorkoutSet.has(e.id));
 
-      const opts = available.map(({ ex: e, rank }) => `
-        <div class="add-ex-row w-full p-2.5 rounded-xl border ${rank.tier === 0 ? 'border-emerald-200 bg-emerald-50/20' : 'border-slate-200'} hover:border-brand-600 transition overflow-hidden flex flex-col gap-2" data-muscle="${e.muscle}">
+      const opts = available.map(e => {
+        const rank = rankAddCandidate(e, progCov.subsByMuscle, progCov.stimsByMuscle, 'program');
+        return `
+        <div class="add-ex-row w-full p-2.5 rounded-xl border ${rank.tier === 0 ? 'border-emerald-200 bg-emerald-50/20' : 'border-slate-200'} hover:border-brand-600 transition overflow-hidden flex flex-col gap-2" data-ex-id="${e.id}" data-muscle="${e.muscle}" data-name="${e.name}">
           <div class="w-full min-w-0 flex items-start gap-2.5">
             ${renderExerciseThumb(e, 'w-10 h-10 shrink-0')}
             <div role="button" tabindex="0" onclick="addExerciseToWorkout('${workoutCode}', '${e.id}')" class="min-w-0 flex-1 text-left cursor-pointer">
               <div class="text-xs font-bold text-slate-900 leading-snug line-clamp-2">${e.name}</div>
               <div class="flex items-center gap-1 mt-1 flex-wrap">
-                <span class="px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${rank.cls} whitespace-nowrap">${rank.label}</span>
+                <span class="add-rank-badge px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${rank.cls} whitespace-nowrap">${rank.label}</span>
                 <span class="px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 text-slate-600 whitespace-nowrap">${e.sub}</span>
                 ${stimulusBadge(e.stimulus)}
               </div>
@@ -2529,7 +2544,8 @@
             </button>
           </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
 
       showModal(`
         <div class="flex items-center justify-between mb-2">
@@ -2539,22 +2555,56 @@
           </div>
           <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center shrink-0"><i data-lucide="x" class="w-4 h-4"></i></button>
         </div>
-        <select id="add-muscle-filter" onchange="filterAddExercises(this.value)" class="w-full mb-2 px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-slate-50">
-          <option value="">Todos os grupos (complementares primeiro)</option>
+        <select id="add-muscle-filter" onchange="filterAddExercises(this.value)" class="w-full mb-1.5 px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-slate-50">
+          <option value="">Todos os grupos (lacunas do programa primeiro)</option>
           ${MUSCLE_GROUPS.map(m => `<option value="${m}">${m}</option>`).join('')}
         </select>
+        <p id="add-scope-note" class="text-[10px] text-slate-500 mb-2"></p>
         <div id="add-volume-hint" class="hidden mb-2.5 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800 leading-relaxed"></div>
-        <div class="space-y-2 max-h-[52vh] overflow-y-auto">${opts}</div>
+        <div id="add-ex-list" class="space-y-2 max-h-[50vh] overflow-y-auto">${opts}</div>
       `);
       filterAddExercises('');
     }
 
     function filterAddExercises(muscle) {
-      document.querySelectorAll('.add-ex-row').forEach(el => {
-        el.style.display = (!muscle || el.dataset.muscle === muscle) ? '' : 'none';
-      });
       const sel = document.getElementById('add-muscle-filter');
       if (sel && sel.value !== (muscle || '')) sel.value = muscle || '';
+
+      const isProgramScope = !muscle;
+      const scopeCov = addModalContext ? (isProgramScope ? addModalContext.program : addModalContext.day) : null;
+      const list = document.getElementById('add-ex-list');
+      const rows = Array.from(document.querySelectorAll('.add-ex-row'));
+
+      if (scopeCov && list) {
+        const rankedRows = rows.map(el => {
+          const ex = EX_MAP[el.dataset.exId];
+          const rank = ex ? rankAddCandidate(ex, scopeCov.subsByMuscle, scopeCov.stimsByMuscle, isProgramScope ? 'program' : 'day') : { tier: 2, label: 'Já coberto', cls: 'bg-slate-100 text-slate-500' };
+          const badge = el.querySelector('.add-rank-badge');
+          if (badge) {
+            badge.textContent = rank.label;
+            badge.className = `add-rank-badge px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${rank.cls} whitespace-nowrap`;
+          }
+          el.classList.toggle('border-emerald-200', rank.tier === 0);
+          el.classList.toggle('bg-emerald-50/20', rank.tier === 0);
+          el.classList.toggle('border-slate-200', rank.tier !== 0);
+          el.style.display = (!muscle || el.dataset.muscle === muscle) ? '' : 'none';
+          return { el, tier: rank.tier, muscle: el.dataset.muscle || '', name: el.dataset.name || '' };
+        });
+
+        rankedRows.sort((a, b) => a.tier - b.tier || a.muscle.localeCompare(b.muscle) || a.name.localeCompare(b.name));
+        rankedRows.forEach(({ el }) => list.appendChild(el));
+      } else {
+        rows.forEach(el => {
+          el.style.display = (!muscle || el.dataset.muscle === muscle) ? '' : 'none';
+        });
+      }
+
+      const scopeNote = document.getElementById('add-scope-note');
+      if (scopeNote) {
+        scopeNote.textContent = isProgramScope
+          ? 'Comparando com o programa inteiro (todos os treinos do ciclo).'
+          : `Comparando com o Treino ${addModalWorkoutCode || ''} (${muscle}).`;
+      }
 
       const hint = document.getElementById('add-volume-hint');
       if (!hint || !addModalContext) return;
@@ -2562,8 +2612,8 @@
       if (addModalContext.estMin > 70) {
         msgs.push(`Este treino já está em ~${addModalContext.estMin} min sem aquecimento.`);
       }
-      if (muscle && (addModalContext.countByMuscle[muscle] || 0) >= 3) {
-        msgs.push(`Já há ${addModalContext.countByMuscle[muscle]} exercícios de ${muscle} hoje — priorize porções ainda não cobertas ou outra sessão do ciclo.`);
+      if (muscle && (addModalContext.day.countByMuscle[muscle] || 0) >= 3) {
+        msgs.push(`Já há ${addModalContext.day.countByMuscle[muscle]} exercícios de ${muscle} hoje — priorize porções ainda não cobertas ou outra sessão do ciclo.`);
       }
       if (msgs.length) {
         hint.textContent = msgs.join(' ');
