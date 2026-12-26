@@ -597,6 +597,15 @@
       `;
     }
 
+    // Hard upper-body bodyweight / barbell lifts skipped ONLY in automatic generation when gender === 'mulher'
+    // (All remain 100% available in Swap / Add modals for manual selection!)
+    const AUTO_AVOID_FEMALE_IDS = new Set([
+      'barra_fixa_livre', 'paralelas_peito', 'paralelas_triceps',
+      'remada_pendlay', 'encolhimento_barra', 'remada_alta_barra'
+    ]);
+    const LOWER_EMPHASIS_MUSCLES = new Set(['Glúteos', 'Posteriores', 'Quadríceps']);
+    const UPPER_EMPHASIS_MUSCLES = new Set(['Peitoral', 'Costas', 'Ombros']);
+
     const HIGH_AXIAL_FREE_IDS = new Set([
       'terra_convencional', 'terra_sumo_barra', 'agach_livre_barra',
       'agach_frontal', 'rdl_barra', 'terra_romeno_barra', 'good_morning',
@@ -604,7 +613,7 @@
     ]);
 
     function pickExercise(preferredIds, muscle, excludedSet, usedInWorkoutSet, opts = {}) {
-      const { previousSet = new Set(), level = 'Intermediário', goal = 'Hipertrofia', cycleNumber = 1 } = opts;
+      const { previousSet = new Set(), level = 'Intermediário', goal = 'Hipertrofia', cycleNumber = 1, gender = 'homem' } = opts;
       const targetSub = preferredIds.map(id => EX_MAP[id]).find(Boolean)?.sub || null;
 
       // Build candidate pool from the ENTIRE catalog matching muscle + subdivision
@@ -612,7 +621,8 @@
         e.muscle === muscle &&
         (!targetSub || e.sub === targetSub) &&
         !excludedSet.has(e.id) &&
-        !usedInWorkoutSet.has(e.id)
+        !usedInWorkoutSet.has(e.id) &&
+        !(gender === 'mulher' && AUTO_AVOID_FEMALE_IDS.has(e.id))
       );
       if (!pool.length) {
         pool = EXERCISES.filter(e => e.muscle === muscle && !excludedSet.has(e.id) && !usedInWorkoutSet.has(e.id));
@@ -662,8 +672,10 @@
       const { days, level, goal } = profile;
       const splitType = profile.splitType || 'auto';
       const volumeMode = profile.volumeMode || 'padrao';
+      const gender = profile.gender || 'homem';
+      const emphasis = profile.emphasis || 'equilibrado';
       const rir = getRirTarget(level, goal);
-      const pickOpts = { previousSet, level, goal, cycleNumber };
+      const pickOpts = { previousSet, level, goal, cycleNumber, gender };
 
       function buildWorkout(code, title, subtitle, slots) {
         const used = new Set();
@@ -676,7 +688,12 @@
           items.push({
             uid: code + '_' + id + '_' + Math.random().toString(36).slice(2, 6),
             exerciseId: id,
-            sets: slot.sets || getSetsForLevel(level, slot.primary, ex, volumeMode),
+            sets: (() => {
+              let s = slot.sets || getSetsForLevel(level, slot.primary, ex, volumeMode);
+              if (slot.primary && emphasis === 'inferior' && LOWER_EMPHASIS_MUSCLES.has(ex.muscle)) s = Math.min(5, s + 1);
+              if (slot.primary && emphasis === 'superior' && UPPER_EMPHASIS_MUSCLES.has(ex.muscle)) s = Math.min(5, s + 1);
+              return s;
+            })(),
             reps: getRepsScheme(goal, ex.stimulus, ex),
             rir: rir,
             note: slot.note || ''
@@ -1024,7 +1041,7 @@
 
     function updateHeader() {
       const p = state.program.profile;
-      document.getElementById('header-subtitle').textContent = `${p.level} · ${p.goal}${p.volumeMode === 'enxuto' ? ' · Enxuto' : ''}${p.lumbarCare ? ' · Alerta lombar' : ''} · ${p.days}x/sem`;
+      document.getElementById('header-subtitle').textContent = `${p.level} · ${p.goal}${p.volumeMode === 'enxuto' ? ' · Enxuto' : ''}${p.gender === 'mulher' ? ' · Mulher' : ''}${p.emphasis === 'inferior' ? ' · Foco Inf.' : (p.emphasis === 'superior' ? ' · Foco Sup.' : '')}${p.lumbarCare ? ' · Alerta lombar' : ''} · ${p.days}x/sem`;
     }
 
     function updateNav() {
@@ -2490,6 +2507,38 @@
           </div>
 
           <div>
+            <label class="text-xs font-bold text-slate-700 block mb-1.5">Gênero</label>
+            <div class="grid grid-cols-2 gap-1.5">
+              ${[
+                ['homem', 'Homem'],
+                ['mulher', 'Mulher']
+              ].map(([val, lbl]) => `
+                <label class="cursor-pointer">
+                  <input type="radio" name="gender" value="${val}" class="peer sr-only" ${(p.gender || 'homem') === val ? 'checked' : ''} />
+                  <div class="py-2 text-center rounded-xl border border-slate-200 text-xs font-bold text-slate-700 peer-checked:bg-slate-900 peer-checked:text-white peer-checked:border-slate-900 transition">${lbl}</div>
+                </label>
+              `).join('')}
+            </div>
+            <p class="text-[10px] text-slate-500 mt-1">Em <strong>Mulher</strong>, livres difíceis de superiores (ex.: Barra Fixa Livre, Paralelas) saem só do automático — continuam disponíveis para troca manual.</p>
+          </div>
+
+          <div>
+            <label class="text-xs font-bold text-slate-700 block mb-1.5">Ênfase do ciclo</label>
+            <div class="grid grid-cols-3 gap-1.5">
+              ${[
+                ['equilibrado', 'Equilibrado'],
+                ['inferior', 'Inferiores & Glúteos'],
+                ['superior', 'Superiores']
+              ].map(([val, lbl]) => `
+                <label class="cursor-pointer">
+                  <input type="radio" name="emphasis" value="${val}" class="peer sr-only" ${(p.emphasis || 'equilibrado') === val ? 'checked' : ''} />
+                  <div class="py-2 px-1 text-center rounded-xl border border-slate-200 text-[11px] font-bold text-slate-700 leading-tight peer-checked:bg-brand-600 peer-checked:text-white peer-checked:border-brand-600 transition h-full flex items-center justify-center">${lbl}</div>
+                </label>
+              `).join('')}
+            </div>
+          </div>
+
+          <div>
             <label class="text-xs font-bold text-slate-700 block mb-1.5">Seu nível</label>
             <div class="grid grid-cols-3 gap-1.5">
               ${['Iniciante', 'Intermediário', 'Avançado'].map(lvl => `
@@ -2573,7 +2622,9 @@
         goal: fd.get('goal'),
         splitType: fd.get('splitType') || 'auto',
         volumeMode: fd.get('volumeMode') || 'padrao',
-        lumbarCare: fd.get('lumbarCare') === '1'
+        lumbarCare: fd.get('lumbarCare') === '1',
+        gender: fd.get('gender') || 'homem',
+        emphasis: fd.get('emphasis') || 'equilibrado'
       };
       const excludedIds = state.excludedExercises.map(x => x.id);
       const prevIds = (state.program && state.program.workouts)
