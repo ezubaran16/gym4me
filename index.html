@@ -2136,9 +2136,9 @@
           ${changesHtml ? `<ul class="space-y-1 bg-slate-50 rounded-xl p-2.5 border border-slate-100">${changesHtml}</ul>` : ''}
           ${warnHtml}
           <div class="flex flex-wrap gap-1.5 pt-0.5">
-            <button onclick="applyCoachProposal('today')" class="flex-1 min-w-[120px] py-2 px-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold">
+            ${!prop.allWorkoutsMap ? `<button onclick="applyCoachProposal('today')" class="flex-1 min-w-[120px] py-2 px-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold">
               Aplicar só hoje
-            </button>
+            </button>` : ''}
             <button onclick="applyCoachProposal('program')" class="flex-1 min-w-[120px] py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold">
               Aplicar no programa
             </button>
@@ -2150,9 +2150,40 @@
       `;
     }
 
+    function hasLumbarWarning(exId) {
+      return LUMBAR_WARN_HIGH.has(exId) || LUMBAR_WARN_CAUTION.has(exId);
+    }
+
     function applyCoachProposal(scope) {
       const prop = state.pendingCoachProposal;
-      if (!prop || !Array.isArray(prop.nextItems) || !prop.nextItems.length) return;
+      if (!prop) return;
+
+      // Multi-workout program-wide proposal (e.g. replace_lumbar across all workouts)
+      if (prop.allWorkoutsMap && scope === 'program') {
+        let count = 0;
+        for (const [code, nextItems] of Object.entries(prop.allWorkoutsMap)) {
+          const w = state.program.workouts.find(x => x.code === code);
+          if (w && Array.isArray(nextItems) && nextItems.length) {
+            w.items = nextItems.map(it => ({ ...it }));
+            if (state.sessionOverrides && state.sessionOverrides[code]) {
+              delete state.sessionOverrides[code];
+            }
+            count++;
+          }
+        }
+        state.chat.push({
+          role: 'coach',
+          text: `Pronto! Atualizei ${count} treino(s) no seu programa fixo trocando os exercícios com aviso lombar por equivalentes seguros. Se não gostar de algum, basta trocar manualmente no card.`
+        });
+        showToast('Trocas lombares aplicadas no programa!', 'success');
+        state.pendingCoachProposal = null;
+        saveState();
+        render();
+        scrollChatBottom();
+        return;
+      }
+
+      if (!Array.isArray(prop.nextItems) || !prop.nextItems.length) return;
       const targetW = state.program.workouts.find(w => w.code === prop.workoutCode);
       if (!targetW) return;
 
@@ -2217,14 +2248,15 @@
       return bestScore >= 2 ? best : null;
     }
 
-    function findReplacementCandidates(workout, targetEx, preferredId) {
+    function findReplacementCandidates(workout, targetEx, preferredId, requireLumbarSafe = false) {
       const existingIds = new Set(workout.items.map(it => it.exerciseId));
       const excludedIds = new Set((state.excludedExercises || []).map(e => e.id));
       const pool = EXERCISES.filter(ex =>
         ex.id !== targetEx.id &&
         !existingIds.has(ex.id) &&
         !excludedIds.has(ex.id) &&
-        ex.muscle === targetEx.muscle
+        ex.muscle === targetEx.muscle &&
+        (!requireLumbarSafe || !hasLumbarWarning(ex.id))
       );
       if (preferredId && pool.some(e => e.id === preferredId)) {
         const pref = pool.find(e => e.id === preferredId);
@@ -2324,6 +2356,78 @@
         };
       }
 
+      if (intent.action === 'replace_lumbar') {
+        const allProgram = intent.scope === 'program' || /todos|programa|ciclo|geral/.test(String(intent.rawText || '').toLowerCase());
+        const targetWorkouts = allProgram ? state.program.workouts : [workout];
+        const changes = [];
+        const warnings = [];
+        const allWorkoutsMap = {};
+        let activeNextItems = origItems.map(it => ({ ...it }));
+        let activeNewMin = origMin;
+
+        for (const w of targetWorkouts) {
+          const wEff = getEffectiveWorkout(w).workout;
+          const items = wEff.items.map(it => ({ ...it }));
+          let changedInW = 0;
+
+          for (let i = 0; i < items.length; i++) {
+            const ex = EX_MAP[items[i].exerciseId];
+            if (!ex || !hasLumbarWarning(ex.id)) continue;
+            const cands = findReplacementCandidates({ ...wEff, items }, ex, null, true);
+            if (!cands.length) {
+              warnings.push(`Treino ${w.code}: não achei substituto livre de aviso lombar para ${ex.name} (${ex.muscle}).`);
+              continue;
+            }
+            const pick = cands[0];
+            items[i] = { ...items[i], exerciseId: pick.id };
+            changes.push({
+              label: `Treino ${w.code}`,
+              detail: `${ex.name} → ${pick.name}`
+            });
+            changedInW++;
+          }
+
+          if (changedInW > 0) {
+            allWorkoutsMap[w.code] = items;
+          }
+          if (w.code === workout.code) {
+            activeNextItems = items;
+            activeNewMin = estimateWorkoutMinutes({ ...wEff, items }, origUseBisets);
+          }
+        }
+
+        if (!changes.length) {
+          return {
+            workoutCode: workout.code,
+            summary: 'Nenhum exercício com aviso lombar encontrado',
+            rationale: allProgram
+              ? 'Seu programa atual já está livre de exercícios sinalizados com Atenção ou Cautela lombar.'
+              : `O Treino ${workout.code} já está livre de exercícios com aviso lombar.`,
+            changes: [],
+            warnings,
+            origMin,
+            newMin: origMin,
+            newUseBisets: origUseBisets,
+            nextItems: origItems
+          };
+        }
+
+        return {
+          workoutCode: workout.code,
+          summary: `Trocar ${changes.length} exercício(s) com aviso lombar`,
+          rationale: allProgram
+            ? 'Sugeri equivalentes seguros (mesmo grupo muscular, sem alerta lombar, priorizando os com Short). Se não gostar de algum, você pode trocar manualmente no card depois.'
+            : `Sugeri equivalentes seguros só para o Treino ${workout.code}. Se quiser, aplique no programa inteiro ou apenas hoje.`,
+          changes: changes.slice(0, 12),
+          warnings,
+          origMin,
+          newMin: activeNewMin,
+          newUseBisets: origUseBisets,
+          nextItems: activeNextItems,
+          allWorkoutsMap: allProgram ? allWorkoutsMap : null
+        };
+      }
+
       if (intent.action === 'swap_exercise') {
         const items = origItems.map(it => ({ ...it }));
         let targetItem = findExerciseInWorkout(workout, intent.swap_from_name || intent.rawText || '');
@@ -2335,7 +2439,7 @@
           } else if (rLow.includes('joelho')) {
             targetItem = items.find(it => EX_MAP[it.exerciseId]?.muscle === 'Quadríceps');
           } else if (rLow.includes('lombar') || rLow.includes('costas')) {
-            targetItem = items.find(it => ['Costas', 'Posteriores', 'Quadríceps'].includes(EX_MAP[it.exerciseId]?.muscle) && isLumbarCaution(EX_MAP[it.exerciseId]));
+            targetItem = items.find(it => hasLumbarWarning(it.exerciseId));
           }
         }
         if (!targetItem) return null;
@@ -2349,7 +2453,7 @@
         items[idx] = { ...items[idx], exerciseId: pick.id };
         const newMin = estimateWorkoutMinutes({ ...workout, items }, origUseBisets);
         const warnings = [];
-        if (state.profile && state.profile.lumbarCare && typeof isLumbarCaution === 'function' && isLumbarCaution(pick)) {
+        if (state.program && state.program.profile && state.program.profile.lumbarCare && hasLumbarWarning(pick.id)) {
           warnings.push(`${pick.name} tem aviso lombar ativo — mantenha carga controlada e tronco estável.`);
         }
 
@@ -2426,6 +2530,7 @@
           <!-- Quick Prompts -->
           <div class="flex items-center gap-1.5 overflow-x-auto hide-scrollbar pb-0.5">
             <button onclick="sendCoachQuick('Só tenho 30 min hoje')" class="shrink-0 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:border-brand-500">Só tenho 30 min hoje</button>
+            <button onclick="sendCoachQuick('Trocar todos os exercícios com aviso de lombar')" class="shrink-0 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:border-brand-500">Trocar avisos lombares</button>
             <button onclick="sendCoachQuick('Ombro sensível hoje, sugerir troca')" class="shrink-0 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:border-brand-500">Ombro sensível hoje</button>
             <button onclick="sendCoachQuick('Explique os estímulos do meu programa atual')" class="shrink-0 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:border-brand-500">Estímulos do treino</button>
             <button onclick="sendCoachQuick('Como progredir carga com segurança?')" class="shrink-0 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:border-brand-500">Progressão de carga</button>
@@ -2474,6 +2579,10 @@
       if (minMatch && (low.includes('tenho') || low.includes('só') || low.includes('so ') || low.includes('rápid') || low.includes('rapid') || low.includes('reduz') || low.includes('encurt') || low.includes('tempo'))) {
         return { action: 'compress_time', target_minutes: parseInt(minMatch[1], 10), scope: 'today', rawText: text };
       }
+      if (low.includes('lombar') && (low.includes('exclu') || low.includes('remov') || low.includes('tirar') || low.includes('tira ') || low.includes('trocar') || low.includes('substitu') || low.includes('todos') || low.includes('aviso') || low.includes('alerta'))) {
+        const isAll = /todos|programa|ciclo|geral|inteiro/.test(low);
+        return { action: 'replace_lumbar', scope: isAll ? 'program' : 'today', rawText: text };
+      }
       if (low.includes('ocupad') || low.includes('quebrad') || low.includes('sensível') || low.includes('sensivel') || low.includes('incomod') || (low.includes('trocar') && (low.includes('ombro') || low.includes('joelho') || low.includes('lombar') || low.includes('leg') || low.includes('supino') || low.includes('agach')))) {
         return { action: 'swap_exercise', swap_from_name: text, reason: text, scope: 'today', rawText: text };
       }
@@ -2483,14 +2592,14 @@
     async function callGeminiStructuredCoach(text, activeWorkout) {
       const exList = activeWorkout.items.map(it => {
         const ex = EX_MAP[it.exerciseId];
-        return ex ? `${ex.id}:${ex.name}(${ex.muscle},${it.sets}x${it.reps})` : '';
+        return ex ? `${ex.id}:${ex.name}(${ex.muscle},${it.sets}x${it.reps}${hasLumbarWarning(ex.id) ? ',aviso_lombar' : ''})` : '';
       }).filter(Boolean).join('; ');
-      const contextSummary = `Treino ativo ${activeWorkout.code} (${activeWorkout.title}), tempo estimado ~${estimateWorkoutMinutes(activeWorkout, !!state.bisetMode)} min. Itens: ${exList}. Perfil: ${state.program.profile.level}, ${state.program.profile.goal}, ${state.program.profile.days}x/sem, alerta lombar: ${state.profile?.lumbarCare ? 'sim' : 'não'}.`;
+      const contextSummary = `Treino ativo ${activeWorkout.code} (${activeWorkout.title}), tempo estimado ~${estimateWorkoutMinutes(activeWorkout, !!state.bisetMode)} min. Itens: ${exList}. Perfil: ${state.program.profile.level}, ${state.program.profile.goal}, ${state.program.profile.days}x/sem, alerta lombar: ${state.program.profile?.lumbarCare ? 'sim' : 'não'}.`;
 
       const systemPrompt = `Você é o Coach IA do Gym4Me. Você NUNCA monta treino livre fora do app — você apenas traduz o pedido do usuário em JSON estruturado para o motor determinístico do app executar com segurança.
 Responda APENAS um objeto JSON válido com este formato:
 {
-  "action": "compress_time" | "swap_exercise" | "chat",
+  "action": "compress_time" | "swap_exercise" | "replace_lumbar" | "chat",
   "scope": "today" | "program",
   "target_minutes": number ou null,
   "swap_from_name": string ou null,
@@ -2500,24 +2609,43 @@ Responda APENAS um objeto JSON válido com este formato:
 }
 Regras:
 - Se o usuário tem pouco tempo (ex.: 30 min, 40 min, dia corrido), use action="compress_time" e preencha target_minutes.
+- Se o usuário quer excluir, tirar ou substituir exercícios com aviso/alerta lombar, use action="replace_lumbar" (scope="program" se pedir "todos" ou no programa inteiro, senão "today").
 - Se uma máquina está ocupada, quebrada ou há desconforto em um exercício/articulação específica, use action="swap_exercise" e indique swap_from_name e reason.
 - Caso contrário, use action="chat" e responda em reply.
 Contexto: ${contextSummary}
 Pedido do usuário: ${text}`;
 
-      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(state.apiKey.trim())}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: systemPrompt }] }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0.3 }
-        })
-      });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const data = await resp.json();
-      const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      const parsed = JSON.parse(raw);
-      return { ...parsed, rawText: text };
+      const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+      let lastErr = '';
+      for (const model of models) {
+        try {
+          const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(state.apiKey.trim())}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: [{ text: systemPrompt }] }],
+              generationConfig: { responseMimeType: 'application/json', temperature: 0.3 }
+            })
+          });
+          if (!resp.ok) {
+            let msg = `HTTP ${resp.status}`;
+            try {
+              const ej = await resp.json();
+              if (ej?.error?.message) msg += `: ${ej.error.message.slice(0, 70)}`;
+            } catch (_) {}
+            lastErr = `${model} (${msg})`;
+            continue;
+          }
+          const data = await resp.json();
+          let raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+          const parsed = JSON.parse(raw);
+          return { ...parsed, rawText: text, _model: model };
+        } catch (e) {
+          lastErr = `${model} (${e && e.message ? e.message.slice(0, 60) : 'erro de rede'})`;
+        }
+      }
+      throw new Error(lastErr || 'falha desconhecida');
     }
 
     async function processCoachMessage(text) {
@@ -2556,22 +2684,24 @@ Pedido do usuário: ${text}`;
 
       let intent = null;
       let apiFailed = false;
+      let apiErrMsg = '';
       if (state.apiKey && state.apiKey.trim()) {
         try {
           intent = await callGeminiStructuredCoach(text, activeWorkout);
         } catch (err) {
           apiFailed = true;
+          apiErrMsg = (err && err.message) ? err.message : 'erro de conexão';
         }
       }
       if (!intent) intent = detectLocalCoachIntent(text);
 
       // Try deterministic proposal if actionable intent detected
-      if (intent.action === 'compress_time' || intent.action === 'swap_exercise') {
+      if (intent.action === 'compress_time' || intent.action === 'swap_exercise' || intent.action === 'replace_lumbar') {
         const proposal = buildCoachProposal(intent, baseWorkout);
         if (proposal) {
           state.pendingCoachProposal = proposal;
           const intro = intent.reply || `Montei uma prévia segura para o Treino ${proposal.workoutCode} usando as travas do Gym4Me. Revise abaixo e escolha aplicar só hoje ou no programa:`;
-          state.chat.push({ role: 'coach', text: intro + (apiFailed ? '\n(Gemini indisponível agora; usei o motor local.)' : '') });
+          state.chat.push({ role: 'coach', text: intro + (apiFailed ? `\n(Gemini falhou: ${apiErrMsg} — usei o motor local.)` : '') });
           saveState(); render(); scrollChatBottom(); return;
         }
       }
@@ -2596,7 +2726,7 @@ Pedido do usuário: ${text}`;
       } else if (low.includes('dor') || low.includes('lesão') || low.includes('machuc') || low.includes('ombro') || low.includes('lombar') || low.includes('joelho')) {
         reply = `Sinal de dor articular nunca deve ser ignorado. Você pode pedir uma troca aqui (ex.: "ombro sensível hoje") ou usar o botão de troca no card e escolher "Dor, lesão ou não adaptação" para excluir definitivamente. Se a dor persistir em repouso, procure um fisioterapeuta.`;
       } else {
-        reply = `Entendi! Você pode testar comandos diretos aqui:\n• "Só tenho 30 min hoje" (prévia segura com bi-sets)\n• "Ombro sensível hoje" ou "leg press ocupado"\n• "Estímulos do treino" ou "Progressão de carga"` + (apiFailed ? '\n\n(Não consegui conectar na chave Gemini agora — verifique se ela está correta no botão Chave.)' : '');
+        reply = `Entendi! Você pode testar comandos diretos aqui:\n• "Só tenho 30 min hoje" (prévia segura com bi-sets)\n• "Ombro sensível hoje" ou "leg press ocupado"\n• "Estímulos do treino" ou "Progressão de carga"` + (apiFailed ? `\n\n(Erro na chave Gemini: ${apiErrMsg})` : '');
       }
 
       state.chat.push({ role: 'coach', text: reply });
