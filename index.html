@@ -128,16 +128,16 @@
       <div class="w-10 h-10 rounded-xl bg-brand-600/20 text-brand-500 flex items-center justify-center">
         <i data-lucide="timer" class="w-5 h-5"></i>
       </div>
-      <div>
-        <div class="text-[11px] text-slate-400 font-medium">Descanso entre séries</div>
+      <div class="min-w-0">
+        <div id="timer-label" class="text-[11px] text-slate-400 font-medium truncate">Descanso entre séries</div>
         <div id="timer-display" class="text-xl font-extrabold tabular-nums tracking-tight">01:30</div>
       </div>
     </div>
-    <div class="flex items-center gap-1.5">
-      <button onclick="adjustTimer(-15)" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold">-15</button>
-      <button onclick="adjustTimer(30)" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold">+30</button>
-      <button onclick="stopTimer()" class="w-8 h-8 rounded-lg bg-rose-500/20 text-rose-400 hover:bg-rose-500/30 flex items-center justify-center" aria-label="Fechar timer">
-        <i data-lucide="x" class="w-4 h-4"></i>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button onclick="adjustTimer(-15)" class="h-8 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold" aria-label="Menos 15 segundos">-15s</button>
+      <button onclick="adjustTimer(15)" class="h-8 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold" aria-label="Mais 15 segundos">+15s</button>
+      <button onclick="stopTimer()" class="h-8 px-2.5 rounded-lg bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 text-xs font-bold flex items-center gap-1" aria-label="Pular descanso">
+        <span>Pular</span>
       </button>
     </div>
   </div>
@@ -1309,18 +1309,41 @@
       render();
     }
 
+    function getEffectiveRest(ex, goal = null) {
+      const base = (ex && ex.rest) || 90;
+      const activeGoal = goal || (state.program && state.program.profile && state.program.profile.goal) || '';
+      if (activeGoal === 'Força' && ex && ex.stimulus === 'Composto') {
+        return Math.min(210, base + 30);
+      }
+      return base;
+    }
+
+    function estimateSetExecSeconds(ex, reps) {
+      if (ex && ex.isIsometric) {
+        const s = String(reps || '');
+        return s.includes('30-45') ? 38 : s.includes('60-90') ? 75 : 52;
+      }
+      const nums = String(reps || '10').match(/\d+/g);
+      const repAvg = nums && nums.length
+        ? (nums.length >= 2 ? (parseInt(nums[0], 10) + parseInt(nums[1], 10)) / 2 : parseInt(nums[0], 10))
+        : 10;
+      let base = repAvg <= 8 ? 30 : repAvg <= 12 ? 40 : 50;
+      const isUnilateral = ex && (ex.stimulus === 'Unilateral' || /unilat/i.test(ex.name || ''));
+      if (isUnilateral) base *= 2;
+      return base;
+    }
+
     // Informative workout duration estimator (no warm-up; never trims exercises!)
     function estimateWorkoutMinutes(workout, useBisets = false) {
       if (!workout || !workout.items || !workout.items.length) return 0;
+      const activeGoal = (state.program && state.program.profile && state.program.profile.goal) || '';
       let execS = 0, restS = 0;
       for (const it of workout.items) {
         const ex = EX_MAP[it.exerciseId];
         if (!ex) continue;
-        const perSet = ex.isIsometric
-          ? (String(it.reps).includes('30-45') ? 38 : String(it.reps).includes('60-90') ? 75 : 52)
-          : 40;
+        const perSet = estimateSetExecSeconds(ex, it.reps);
         execS += (it.sets || 0) * perSet;
-        restS += Math.max(0, (it.sets || 0) - 1) * (ex.rest || 90);
+        restS += Math.max(0, (it.sets || 0) - 1) * getEffectiveRest(ex, activeGoal);
       }
       let transS = Math.max(0, workout.items.length - 1) * 90;
       let savedS = 0;
@@ -1330,7 +1353,7 @@
           const ex1 = EX_MAP[p.first.exerciseId];
           const ex2 = EX_MAP[p.second.exerciseId];
           const overlapSets = Math.min(p.first.sets || 0, p.second.sets || 0);
-          const minRest = Math.min((ex1 && ex1.rest) || 90, (ex2 && ex2.rest) || 90);
+          const minRest = Math.min(getEffectiveRest(ex1, activeGoal), getEffectiveRest(ex2, activeGoal));
           savedS += Math.max(0, overlapSets - 1) * minRest * 0.65 + 60;
         }
       }
@@ -1416,9 +1439,48 @@
       return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
     }
 
-    function startTimer(seconds) {
+    let _timerAudioCtx = null;
+    function unlockTimerAudio() {
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        if (!_timerAudioCtx) _timerAudioCtx = new AC();
+        if (_timerAudioCtx.state === 'suspended') _timerAudioCtx.resume().catch(() => {});
+      } catch (_) {}
+    }
+
+    function playTimerDoneAlert() {
+      try {
+        if (navigator && typeof navigator.vibrate === 'function') {
+          navigator.vibrate([150, 80, 150]);
+        }
+      } catch (_) {}
+      try {
+        if (_timerAudioCtx && _timerAudioCtx.state !== 'closed') {
+          const now = _timerAudioCtx.currentTime;
+          [0, 0.2].forEach((offset, i) => {
+            const osc = _timerAudioCtx.createOscillator();
+            const gain = _timerAudioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(i === 0 ? 660 : 880, now + offset);
+            gain.gain.setValueAtTime(0.001, now + offset);
+            gain.gain.exponentialRampToValueAtTime(0.12, now + offset + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.16);
+            osc.connect(gain);
+            gain.connect(_timerAudioCtx.destination);
+            osc.start(now + offset);
+            osc.stop(now + offset + 0.18);
+          });
+        }
+      } catch (_) {}
+    }
+
+    function startTimer(seconds, label = 'Descanso entre séries') {
       if (timerInterval) clearInterval(timerInterval);
+      unlockTimerAudio();
       timerSeconds = seconds;
+      const lblEl = document.getElementById('timer-label');
+      if (lblEl) lblEl.textContent = label || 'Descanso entre séries';
       document.getElementById('timer-drawer').classList.remove('hidden');
       document.getElementById('btn-timer-pill').classList.remove('hidden');
       updateTimerUI();
@@ -1426,6 +1488,7 @@
         timerSeconds--;
         if (timerSeconds <= 0) {
           stopTimer();
+          playTimerDoneAlert();
           showToast('Descanso concluído! Bora para a próxima série 💪', 'success');
           return;
         }
@@ -1528,10 +1591,18 @@
         const wVal = getWeight(ex.id);
         const allDone = checks.length === item.sets && checks.every(Boolean);
 
+        const bsMeta = bisetOn ? bisetInfo.metaByUid[item.uid] : null;
+        const effectiveRest = getEffectiveRest(ex);
+        const isBisetFirst = !!(bsMeta && bsMeta.order === 1);
+        const timerRest = isBisetFirst ? 40 : effectiveRest;
+        const timerLabel = isBisetFirst
+          ? `Bi-set ${bsMeta.letter}1 → ${bsMeta.letter}2`
+          : (bsMeta && bsMeta.order === 2 ? `Descanso após ${bsMeta.letter}2` : 'Descanso entre séries');
+
         const setButtons = Array.from({ length: item.sets }, (_, sIdx) => {
           const done = !!checks[sIdx];
           return `
-            <button onclick="toggleSet('${item.uid}', ${sIdx}, ${item.sets}, ${ex.rest || 90})" class="h-10 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1 active:scale-95 ${
+            <button onclick="toggleSet('${item.uid}', ${sIdx}, ${item.sets}, ${timerRest}, '${timerLabel}')" class="h-10 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1 active:scale-95 ${
               done
                 ? 'bg-brand-600 text-white border-brand-600 shadow-sm'
                 : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-brand-500'
@@ -1541,8 +1612,6 @@
             </button>
           `;
         }).join('');
-
-        const bsMeta = bisetOn ? bisetInfo.metaByUid[item.uid] : null;
         return `
           <div class="bg-white rounded-2xl border ${allDone ? 'border-emerald-300 bg-emerald-50/20' : 'border-slate-200'} ${bsMeta ? 'border-l-4 border-l-indigo-500' : ''} p-4 shadow-sm transition animate-in">
             <div class="flex items-start justify-between gap-2.5">
@@ -1578,9 +1647,9 @@
                 <span class="text-[11px] font-semibold text-slate-500">Carga (kg)</span>
                 <input type="number" step="0.5" min="0" inputmode="decimal" placeholder="Ex: 20" value="${wVal}" onchange="setWeight('${ex.id}', this.value)" oninput="setWeight('${ex.id}', this.value)" class="w-20 text-right bg-transparent text-sm font-extrabold text-slate-900 focus:outline-none" />
               </label>
-              <button onclick="startTimer(${ex.rest || 90})" class="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 flex items-center gap-1 shrink-0" title="Iniciar descanso">
+              <button onclick="startTimer(${timerRest}, '${timerLabel}')" class="px-3 py-2.5 rounded-xl ${isBisetFirst ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'} text-xs font-semibold flex items-center gap-1 shrink-0" title="${isBisetFirst ? 'Transição rápida para ' + bsMeta.letter + '2' : 'Iniciar descanso'}">
                 <i data-lucide="timer" class="w-3.5 h-3.5"></i>
-                <span>${ex.rest || 90}s</span>
+                <span>${isBisetFirst ? '40s → ' + bsMeta.letter + '2' : effectiveRest + 's'}</span>
               </button>
             </div>
 
@@ -1716,14 +1785,14 @@
       return _origGetNext();
     };
 
-    function toggleSet(uid, sIdx, totalSets, restSec) {
+    function toggleSet(uid, sIdx, totalSets, restSec, label = 'Descanso entre séries') {
       if (!state.activeWorkoutChecks[uid]) {
         state.activeWorkoutChecks[uid] = Array(totalSets).fill(false);
       }
       const nextVal = !state.activeWorkoutChecks[uid][sIdx];
       state.activeWorkoutChecks[uid][sIdx] = nextVal;
       saveState();
-      if (nextVal) startTimer(restSec);
+      if (nextVal) startTimer(restSec, label);
       render();
     }
 
