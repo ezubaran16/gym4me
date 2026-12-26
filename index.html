@@ -434,6 +434,8 @@
       rdl_barra: 'C1vx-RnVKF0',
       agach_sumo: 'shzuGpBi2d0',
       prancha_isometrica: 'uxPlAbWFUDs',
+      woodchopper_polia: '90Qh5XG6mqs',
+      abd_infra_banco: 'lsfYFbfE45o',
     };
 
     // English ExerciseDB search terms for name compatibility
@@ -3179,7 +3181,7 @@
       const ex = EX_MAP[exId];
       if (!ex) return;
       currentShortsExId = exId;
-      shortsActiveTab = SHORT_IDS[exId] ? 'yt' : 'gif';
+      shortsActiveTab = 'yt';
       document.getElementById('shorts-badge').textContent = `${ex.muscle} · ${ex.sub} · ${ex.stimulus}`;
       document.getElementById('shorts-title').textContent = ex.name;
       renderShortsOverlayBody(ex);
