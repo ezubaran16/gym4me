@@ -464,7 +464,96 @@
       prancha_lateral: 'side plank',
       woodchopper_polia: 'cable wood chop',
       pallof_press: 'pallof press',
-      abd_deadbug: 'dead bug'
+      abd_deadbug: 'dead bug',
+      sup_maq_art: 'lever chest press',
+      pulldown_corda: 'cable straight arm pulldown',
+      barra_fixa_grav: 'assisted pull-up',
+      desenv_maq: 'lever shoulder press',
+      rosca_bayesian: 'cable curl',
+      triceps_mergulho_maq: 'lever seated dip',
+      afundo_passada: 'dumbbell lunge',
+      flexora_unilat: 'lever standing leg curl',
+      ext_quadril_polia: 'cable hip extension',
+      abd_infra_banco: 'lying leg raise',
+      sup_incl_maq: 'lever incline chest press',
+      crucifixo_incl_halter: 'dumbbell incline fly',
+      crossover_baixa: 'cable low fly',
+      sup_reto_smith: 'smith bench press',
+      paralelas_peito: 'chest dip',
+      sup_decl_barra: 'barbell decline bench press',
+      puxada_supinada: 'cable underhand pulldown',
+      puxada_articulada: 'lever front pulldown',
+      remada_cavalinho: 'lever t bar row',
+      remada_maq_neutra: 'lever seated row',
+      encolhimento_maq: 'smith shrug',
+      good_morning: 'barbell good morning',
+      elev_frontal_halter: 'dumbbell front raise',
+      elev_frontal_cabo: 'cable front raise',
+      desenv_arnold: 'dumbbell arnold press',
+      elev_lat_maq: 'lever lateral raise',
+      elev_lat_incl: 'dumbbell incline lateral raise',
+      remada_alta_cabo: 'cable upright row',
+      crucifixo_inv_halter: 'dumbbell rear fly',
+      crucifixo_inv_cabo: 'cable rear delt fly',
+      rosca_drag: 'barbell drag curl',
+      rosca_cabo_frente: 'cable curl',
+      rosca_concentrada: 'dumbbell concentration curl',
+      rosca_spider: 'dumbbell spider curl',
+      rosca_alternada: 'dumbbell alternate biceps curl',
+      rosca_martelo_cabo: 'cable hammer curl',
+      rosca_zottman: 'dumbbell zottman curl',
+      rosca_punho: 'dumbbell wrist curl',
+      triceps_frances_halter: 'dumbbell overhead triceps extension',
+      triceps_frances_unilat: 'dumbbell one arm triceps extension',
+      triceps_katana: 'cable overhead triceps extension',
+      triceps_barra_v: 'cable pushdown',
+      triceps_coice_cabo: 'cable kickback',
+      triceps_unilat_cabo: 'cable one arm triceps pushdown',
+      sup_fechado_barra: 'barbell close grip bench press',
+      triceps_testa_barra_w: 'ez barbell lying triceps extension',
+      triceps_banco: 'bench dip',
+      agach_smith: 'smith squat',
+      agach_frontal: 'barbell front squat',
+      leg_press_horiz: 'sled leg press',
+      leg_press_unilat: 'sled one leg press',
+      step_up: 'dumbbell step up',
+      sissy_squat: 'sissy squat',
+      extensora_unilat: 'lever leg extension',
+      agach_pistol_box: 'pistol squat',
+      stiff_unilat: 'dumbbell single leg deadlift',
+      stiff_smith: 'smith romanian deadlift',
+      flexora_em_pe: 'lever standing leg curl',
+      flexao_nordica_ass: 'hamstring curl',
+      ponte_posterior: 'glute bridge',
+      pull_through: 'cable pull through',
+      mesa_flex_drop: 'lever lying leg curl',
+      hip_thrust_unilat: 'single leg hip thrust',
+      glute_bridge_solo: 'barbell glute bridge',
+      coice_maq: 'glute kickback',
+      leg_press_alto: 'sled 45 leg press',
+      abducao_polia: 'cable hip abduction',
+      abducao_incl: 'lever seated hip abduction',
+      caminhada_band: 'band side walk',
+      passada_reversa: 'dumbbell reverse lunge',
+      aducao_polia: 'cable hip adduction',
+      agach_sumo_smith: 'smith sumo squat',
+      sumo_leg_press: 'sled 45 leg press',
+      copenhagen_plank: 'side plank',
+      afundo_lateral: 'dumbbell side lunge',
+      aducao_bola: 'hip adduction',
+      pant_leg_press: 'sled calf press',
+      pant_smith: 'smith standing calf raise',
+      pant_unilat_halter: 'dumbbell single leg calf raise',
+      pant_burrinho: 'donkey calf raise',
+      pant_sent_unilat: 'seated calf raise',
+      pant_tibial: 'tibialis raise',
+      abd_maq: 'lever seated crunch',
+      abd_rodinha: 'wheel rollout',
+      abd_bird_dog: 'bird dog',
+      vacuum_abd: 'stomach vacuum',
+      prancha_russa: 'russian twist',
+      prancha_lateral_din: 'side plank',
+      abd_bicicleta: 'air bike'
     };
 
     const exerciseDbCache = {};
@@ -3064,26 +3153,16 @@
           const thumbUrl = `https://i.ytimg.com/vi/${vidId}/hqdefault.jpg`;
           mediaHtml = `
             <div id="yt-player-wrap" class="space-y-2.5">
-              <a href="${shortsUrl}" target="_blank" rel="noopener noreferrer" class="relative block rounded-2xl overflow-hidden bg-slate-900 border border-slate-700 aspect-[9/13] max-h-[46vh] mx-auto w-full max-w-[290px] group shadow-lg">
-                <img src="${thumbUrl}" alt="${escapeHtml(ex.name)}" class="w-full h-full object-cover opacity-90 group-hover:opacity-100 group-hover:scale-[1.02] transition" />
-                <div class="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent flex flex-col items-center justify-center">
-                  <div class="w-16 h-16 rounded-full bg-rose-600/95 group-hover:bg-rose-500 shadow-xl flex items-center justify-center transition">
-                    <i data-lucide="play" class="w-7 h-7 text-white fill-white ml-0.5"></i>
-                  </div>
-                  <span class="mt-3 px-3 py-1 rounded-full bg-black/70 text-[11px] font-bold text-white">Assistir Short Real no YouTube</span>
-                </div>
-              </a>
-              <div class="grid grid-cols-2 gap-2">
-                <a href="${shortsUrl}" target="_blank" rel="noopener noreferrer" class="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition">
-                  <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
-                  <span>Abrir Short</span>
-                </a>
-                <button onclick="mountYtEmbed('${vidId}', '${escapeHtml(ex.name).replace(/'/g, '')}')" class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs flex items-center justify-center gap-1.5 transition">
-                  <i data-lucide="tv-minimal-play" class="w-3.5 h-3.5"></i>
-                  <span>Player embutido</span>
-                </button>
+              <div class="rounded-2xl overflow-hidden bg-black border border-slate-800 aspect-[9/14] max-h-[50vh] mx-auto w-full max-w-[300px] shadow-lg">
+                <iframe src="https://www.youtube-nocookie.com/embed/${vidId}?rel=0&playsinline=1&modestbranding=1" referrerpolicy="strict-origin-when-cross-origin" class="w-full h-full" title="${escapeHtml(ex.name)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
               </div>
-              <p class="text-[10px] text-slate-400 text-center leading-relaxed">No app publicado (Netlify/Vercel/PWA), o player embutido toca direto aqui. Neste preview, se aparecer <strong>Erro 153</strong>, é por restrição de cabeçalho do preview — use <strong>Abrir Short</strong>.</p>
+              <div class="flex items-center justify-between gap-2 px-1">
+                <span class="text-[10px] text-slate-400">Toque em <strong>Fechar e voltar ao Gym4Me</strong> para retornar em 1 clique.</span>
+                <a href="${shortsUrl}" target="_blank" rel="noopener noreferrer" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-semibold flex items-center gap-1">
+                  <i data-lucide="external-link" class="w-3 h-3"></i>
+                  <span>YouTube</span>
+                </a>
+              </div>
             </div>
           `;
         } else {
@@ -3125,7 +3204,17 @@
       const box = document.getElementById('edb-media-box');
       if (!box) return;
       const ex = EX_MAP[exId];
-      const q = EXERCISEDB_EN_MAP[exId] || ex.name;
+      const q = EXERCISEDB_EN_MAP[exId];
+      if (!q) {
+        box.innerHTML = `
+          <div class="space-y-2 text-center py-2">
+            <div class="text-xs font-bold text-amber-300">Sem GIF exato mapeado para este exercício</div>
+            <p class="text-[11px] text-slate-400 leading-relaxed">Para evitar exibir uma execução errada, a busca automática foi desativada aqui. Use a aba <strong>YouTube Shorts</strong> ou as dicas abaixo.</p>
+            <button onclick="switchShortsTab('yt')" class="mt-1 px-3 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold">Ir para YouTube Shorts</button>
+          </div>
+        `;
+        return;
+      }
 
       if (exerciseDbCache[exId]) {
         renderExerciseDbResult(box, exerciseDbCache[exId], ex, q);
@@ -3134,19 +3223,29 @@
 
       try {
         const ctrl = new AbortController();
-        const tid = setTimeout(() => ctrl.abort(), 5000);
-        const url = `https://oss.exercisedb.dev/api/v1/exercises/search?search=${encodeURIComponent(q)}&limit=1`;
+        const tid = setTimeout(() => ctrl.abort(), 6000);
+        const url = `https://oss.exercisedb.dev/api/v1/exercises/search?search=${encodeURIComponent(q)}&limit=5`;
         const resp = await fetch(url, { signal: ctrl.signal });
         clearTimeout(tid);
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         const json = await resp.json();
-        const item = json?.data?.[0];
-        if (item && item.gifUrl) {
-          exerciseDbCache[exId] = item;
-          renderExerciseDbResult(box, item, ex, q);
+        const list = Array.isArray(json?.data) ? json.data : [];
+        const qTokens = q.toLowerCase().split(/[^a-z0-9]+/).filter(t => t.length > 2);
+        let best = null, bestScore = 0;
+        for (const cand of list) {
+          if (!cand || !cand.gifUrl) continue;
+          const cname = String(cand.name || '').toLowerCase();
+          const score = qTokens.reduce((acc, tok) => acc + (cname.includes(tok) ? 1 : 0), 0);
+          if (score > bestScore) { bestScore = score; best = cand; }
+        }
+        // Require at least 1 strong keyword overlap (2+ when query has 2+ tokens) to avoid wrong GIFs
+        const minNeeded = qTokens.length >= 2 ? 2 : 1;
+        if (best && bestScore >= minNeeded) {
+          exerciseDbCache[exId] = best;
+          renderExerciseDbResult(box, best, ex, q);
           return;
         }
-        throw new Error('Sem resultado');
+        throw new Error('Sem correspondência confiável');
       } catch (err) {
         box.innerHTML = `
           <div class="space-y-2">
