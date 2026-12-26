@@ -2127,7 +2127,7 @@
         <div class="bg-white border-2 border-brand-500/40 rounded-2xl p-3.5 shadow-sm space-y-2.5 animate-in">
           <div class="flex items-start justify-between gap-2">
             <div>
-              <div class="text-[10px] font-bold uppercase tracking-wider text-brand-700">Prévia · Treino ${escapeHtml(prop.workoutCode)}</div>
+              <div class="text-[10px] font-bold uppercase tracking-wider text-brand-700">${prop.allWorkoutsMap ? 'Prévia · Programa completo' : `Prévia · Treino ${escapeHtml(prop.workoutCode)}`}</div>
               <div class="text-xs font-extrabold text-slate-900 mt-0.5">${escapeHtml(prop.summary)}</div>
             </div>
             ${diffBadge}
@@ -2256,20 +2256,22 @@
         !existingIds.has(ex.id) &&
         !excludedIds.has(ex.id) &&
         ex.muscle === targetEx.muscle &&
-        (!requireLumbarSafe || !hasLumbarWarning(ex.id))
+        (!requireLumbarSafe || (!hasLumbarWarning(ex.id) && !['hiperext_lombar', 'superman_solo', 'extensao_lombar_maq'].includes(ex.id)))
       );
       if (preferredId && pool.some(e => e.id === preferredId)) {
         const pref = pool.find(e => e.id === preferredId);
         return [pref, ...pool.filter(e => e.id !== preferredId)];
       }
-      // Prefer same movement pattern first, then exercises with Shorts
-      return pool.sort((a, b) => {
-        const ap = a.pattern === targetEx.pattern ? 2 : 0;
-        const bp = b.pattern === targetEx.pattern ? 2 : 0;
-        const as = SHORT_IDS[a.id] ? 1 : 0;
-        const bs = SHORT_IDS[b.id] ? 1 : 0;
-        return (bp + bs) - (ap + as);
-      });
+      // Prioritize everyday classics over niche lifts, same movement pattern, compounds for compound replacements, and Shorts
+      const score = (ex) => {
+        let s = 0;
+        if (!NICHE_EXERCISE_IDS.has(ex.id)) s += 10;
+        if (ex.pattern === targetEx.pattern) s += 4;
+        if (targetEx.stimulus === 'Composto' && ex.stimulus === 'Composto') s += 3;
+        if (SHORT_IDS[ex.id]) s += 2;
+        return s;
+      };
+      return pool.sort((a, b) => score(b) - score(a));
     }
 
     function buildCoachProposal(intent, baseWorkout) {
@@ -2615,7 +2617,8 @@ Regras:
 Contexto: ${contextSummary}
 Pedido do usuário: ${text}`;
 
-      const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+      const models = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
+      const errs = [];
       let lastErr = '';
       for (const model of models) {
         try {
@@ -2633,7 +2636,8 @@ Pedido do usuário: ${text}`;
               const ej = await resp.json();
               if (ej?.error?.message) msg += `: ${ej.error.message.slice(0, 70)}`;
             } catch (_) {}
-            lastErr = `${model} (${msg})`;
+            errs.push(`${model}: ${msg}`);
+            lastErr = errs.join(' | ');
             continue;
           }
           const data = await resp.json();
@@ -2642,7 +2646,8 @@ Pedido do usuário: ${text}`;
           const parsed = JSON.parse(raw);
           return { ...parsed, rawText: text, _model: model };
         } catch (e) {
-          lastErr = `${model} (${e && e.message ? e.message.slice(0, 60) : 'erro de rede'})`;
+          errs.push(`${model}: ${e && e.message ? e.message.slice(0, 60) : 'erro de rede'}`);
+          lastErr = errs.join(' | ');
         }
       }
       throw new Error(lastErr || 'falha desconhecida');
