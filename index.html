@@ -1203,7 +1203,7 @@
                     <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">${idx + 1}. ${ex.muscle}</span>
                     ${bsMeta ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-indigo-100 text-indigo-700">${bsMeta.label}</span>` : ''}
                     <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 text-slate-600">${ex.sub}</span>
-                    ${stimulusBadge(ex.stimulus)}${lumbarBadge(ex.id)}${lumbarBadge(ex.id)}
+                    ${stimulusBadge(ex.stimulus)}${lumbarBadge(ex.id)}
                   </div>
                   <h3 class="text-sm font-bold text-slate-900 leading-snug">${ex.name}</h3>
                   <p class="text-[11px] text-slate-500 mt-0.5">${item.sets} séries × ${ex.isIsometric ? item.reps : item.reps + ' reps'} · ${item.rir}</p>
@@ -1666,7 +1666,7 @@
                   </div>
                   <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
                     <span class="text-[10px] text-slate-500 font-medium whitespace-nowrap">${ex.muscle} · ${it.sets}×${it.reps}</span>
-                    ${stimulusBadge(ex.stimulus)}
+                    ${stimulusBadge(ex.stimulus)}${lumbarBadge(ex.id)}
                   </div>
                 </div>
               </div>
@@ -2652,7 +2652,7 @@
               <div class="text-xs font-bold text-slate-900 leading-snug line-clamp-2">${s.name}</div>
               <div class="flex items-center gap-1 mt-1 flex-wrap">
                 <span class="px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${isExact ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'} whitespace-nowrap">${s.sub}</span>
-                ${stimulusBadge(s.stimulus)}
+                ${stimulusBadge(s.stimulus)}${lumbarBadge(s.id)}
               </div>
               <div class="text-[10px] text-slate-500 mt-0.5 leading-snug">${s.equipment}</div>
             </div>
