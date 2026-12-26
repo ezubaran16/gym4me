@@ -366,6 +366,16 @@
       { id: 'prancha_russa', name: 'Torção Russa Controlada (Russian Twist)', muscle: 'Core', sub: 'Oblíquos', stimulus: 'Metabólico', equipment: 'Peso Corporal / Anilha', pattern: 'core', cues: 'Tronco levemente inclinado com coluna reta. Gire os ombros controladamente de lado a lado.', physio: 'Foque no giro da caixa torácica, não apenas dos braços.', rest: 60, shortsQuery: 'russian twist obliquos execucao shorts' },
       { id: 'prancha_lateral_din', name: 'Prancha Lateral com Elevação de Quadril', muscle: 'Core', sub: 'Oblíquos', stimulus: 'Unilateral', equipment: 'Colchonete', pattern: 'core', cues: 'Na posição de prancha lateral, toque suavemente o quadril no chão e suba firme.', physio: 'Combina estabilidade lateral com contração dinâmica dos oblíquos.', rest: 60, shortsQuery: 'prancha lateral dinamica obliquos shorts' },
       { id: 'abd_bicicleta', name: 'Abdominal Bicicleta Controlado', muscle: 'Core', sub: 'Oblíquos', stimulus: 'Metabólico', equipment: 'Colchonete', pattern: 'core', cues: 'Aproxime o ombro (não só o cotovelo) do joelho oposto em ritmo lento e controlado.', physio: 'Recruta reto abdominal e oblíquos em sinergia sem forçar o pescoço.', rest: 60, shortsQuery: 'abdominal bicicleta obliquos execucao shorts' }
+      ,{ id: 'terra_convencional', name: 'Levantamento Terra Convencional', muscle: 'Posteriores', sub: 'Extensão de Quadril', stimulus: 'Composto', equipment: 'Barra', pattern: 'hinge', cues: 'Barra sobre o meio dos pés, costas neutras e peito alto. Empurre o chão com as pernas e trave o quadril no topo sem hiperestender a lombar.', physio: 'Excelente construtor de cadeia posterior; se houver desconforto lombar, prefira Trap Bar, Stiff com halteres ou Elevação Pélvica.', rest: 180, shortsQuery: 'levantamento terra convencional barra execucao shorts' }
+      ,{ id: 'terra_trap_bar', name: 'Levantamento Terra Trap Bar (Hex Bar)', muscle: 'Quadríceps', sub: 'Vastos', stimulus: 'Composto', equipment: 'Trap Bar', pattern: 'squat', cues: 'Pés firmes no centro da barra hexagonal, tronco levemente mais ereto que no terra tradicional. Empurre o chão mantendo coluna neutra.', physio: 'Distribui a carga mais perto do centro de gravidade, aliviando o cisalhamento lombar comparado ao terra com barra reta.', rest: 150, shortsQuery: 'levantamento terra trap bar hex bar execucao shorts' }
+      ,{ id: 'terra_sumo_barra', name: 'Levantamento Terra Sumô com Barra', muscle: 'Adutores', sub: 'Adutor Magno / Longo / Curto', stimulus: 'Composto', equipment: 'Barra', pattern: 'hinge', cues: 'Base ampla com pontas dos pés para fora, pegada por dentro dos joelhos. Mantenha tronco mais vertical e suba empurrando o chão para fora.', physio: 'Reduz a alavanca lombar e enfatiza adutores, glúteos e quadríceps.', rest: 180, shortsQuery: 'levantamento terra sumo barra execucao shorts' }
+      ,{ id: 'barra_fixa_livre', name: 'Barra Fixa Livre (Pull-up)', muscle: 'Costas', sub: 'Largura (Latíssimo)', stimulus: 'Composto', equipment: 'Barra Fixa', pattern: 'pull_v', cues: 'Pegada um pouco mais larga que os ombros. Inicie deprimindo as escápulas e puxe o peito em direção à barra sem embalo.', physio: 'Controle a descida completa para proteger ombros e cotovelos; use graviton se ainda não fechar repetições limpas.', rest: 150, shortsQuery: 'barra fixa pull up execucao correta shorts' }
+      ,{ id: 'remada_pendlay', name: 'Remada Pendlay com Barra', muscle: 'Costas', sub: 'Espessura / Meio', stimulus: 'Composto', equipment: 'Barra', pattern: 'pull_h', cues: 'Tronco quase paralelo ao chão. Puxe a barra explosivamente até a base do peito e apoie no chão entre repetições.', physio: 'Exige boa estabilidade lombar; se sentir fadiga nas costas baixas, troque por Remada com Peito Apoiado.', rest: 120, shortsQuery: 'remada pendlay barra execucao correta shorts' }
+      ,{ id: 'desenv_militar_pe', name: 'Desenvolvimento Militar em Pé (OHP)', muscle: 'Ombros', sub: 'Anterior (Frontal)', stimulus: 'Composto', equipment: 'Barra', pattern: 'push_v', cues: 'Glúteos e abdômen travados. Empurre a barra em linha reta acima da cabeça sem hiperestender a lombar.', physio: 'Mantém core e ombros ativos juntos; mantenha as costelas abaixadas durante toda a subida.', rest: 150, shortsQuery: 'desenvolvimento militar em pe ohp execucao shorts' }
+      ,{ id: 'rosca_direta_barra', name: 'Rosca Direta com Barra Reta', muscle: 'Bíceps', sub: 'Cabeça Longa', stimulus: 'Estabilizado', equipment: 'Barra Reta', pattern: 'curl', cues: 'Cotovelos fixos ao lado do corpo, sem balançar o tronco. Controle a descida até estender quase por completo.', physio: 'Se sentir desconforto no punho com barra reta, prefira a Barra W.', rest: 90, shortsQuery: 'rosca direta barra reta execucao correta shorts' }
+      ,{ id: 'paralelas_triceps', name: 'Paralelas (Foco em Tríceps)', muscle: 'Tríceps', sub: 'Cabeça Medial', stimulus: 'Composto', equipment: 'Paralelas', pattern: 'push_v', cues: 'Tronco mais ereto e cotovelos próximos ao corpo. Desça até ~90° nos cotovelos e estenda empurrando firme.', physio: 'Evite descer além do confortável para não sobrecarregar a cápsula anterior do ombro.', rest: 120, shortsQuery: 'paralelas triceps execucao correta shorts' }
+      ,{ id: 'abd_infra_barra', name: 'Elevação de Pernas na Barra (Hanging Leg Raise)', muscle: 'Core', sub: 'Reto Abdominal', stimulus: 'Alongado', equipment: 'Barra Fixa', pattern: 'core', cues: 'Evite balanço. Enrole a pelve para cima ao elevar as pernas (ou joelhos dobrados para adaptar).', physio: 'Ativa fortemente o reto abdominal inferior sem compressão axial na coluna.', rest: 75, shortsQuery: 'elevacao de pernas na barra execucao shorts' }
+      ,{ id: 'remada_alta_barra', name: 'Remada Alta com Barra (Pegada Aberta)', muscle: 'Costas', sub: 'Trapézio Superior', stimulus: 'Composto', equipment: 'Barra', pattern: 'pull_v', cues: 'Pegada na largura dos ombros ou um pouco mais aberta. Suba até a linha do peito/ombros mantendo cotovelos controlados.', physio: 'Evite pegada muito fechada e não ultrapasse a altura dos ombros para preservar o espaço subacromial.', rest: 90, shortsQuery: 'remada alta barra pegada aberta execucao shorts' }
     ];
 
     const EX_MAP = Object.fromEntries(EXERCISES.map(e => [e.id, e]));
@@ -407,6 +417,16 @@
       encolhimento_barra: 'barbell shrug',
       hiperext_lombar: 'hyperextension',
       terra_romeno_barra: 'barbell romanian deadlift',
+      terra_convencional: 'barbell deadlift',
+      terra_trap_bar: 'trap bar deadlift',
+      terra_sumo_barra: 'barbell sumo deadlift',
+      barra_fixa_livre: 'pull-up',
+      remada_pendlay: 'barbell pendlay row',
+      desenv_militar_pe: 'barbell standing overhead press',
+      rosca_direta_barra: 'barbell curl',
+      paralelas_triceps: 'triceps dip',
+      abd_infra_barra: 'hanging leg raise',
+      remada_alta_barra: 'barbell upright row',
       elev_lat_halter: 'dumbbell lateral raise',
       elev_lat_cabo: 'cable one arm lateral raise',
       desenv_halter: 'dumbbell seated shoulder press',
@@ -541,30 +561,115 @@
       return 3;
     }
 
-    function pickExercise(preferredIds, muscle, excludedSet, usedInWorkoutSet) {
-      for (const id of preferredIds) {
-        if (!excludedSet.has(id) && !usedInWorkoutSet.has(id) && EX_MAP[id]) return id;
+    // Informational-only lumbar sensitivity map (never auto-excludes exercises!)
+    const LUMBAR_WARN_HIGH = new Set([
+      'terra_convencional', 'terra_sumo_barra', 'rdl_barra', 'terra_romeno_barra',
+      'good_morning', 'remada_curvada_barra', 'remada_pendlay', 'remada_cavalinho',
+      'agach_livre_barra', 'agach_frontal', 'desenv_militar_pe',
+      'abd_polia_ajoelhado', 'abd_maq', 'abd_bicicleta', 'abd_rodinha'
+    ]);
+    const LUMBAR_WARN_CAUTION = new Set([
+      'terra_trap_bar', 'stiff_halter', 'stiff_smith', 'stiff_unilat',
+      'leg_press_45', 'agach_hack', 'agach_smith', 'agach_sumo', 'agach_sumo_smith',
+      'encolhimento_barra', 'abd_infra_barra'
+    ]);
+
+    function lumbarBadge(exId) {
+      const enabled = !!(state && state.program && state.program.profile && state.program.profile.lumbarCare);
+      if (!enabled) return '';
+      if (LUMBAR_WARN_HIGH.has(exId)) {
+        return `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-rose-100 text-rose-700 whitespace-nowrap" title="Alta carga axial, cisalhamento ou flexão/rotação lombar — avalie trocar manualmente">Atenção lombar</span>`;
       }
-      // Fallback: same muscle group, not excluded, not used
-      const alt = EXERCISES.find(e => e.muscle === muscle && !excludedSet.has(e.id) && !usedInWorkoutSet.has(e.id));
-      if (alt) return alt.id;
-      // Last resort: same muscle, not excluded
-      const alt2 = EXERCISES.find(e => e.muscle === muscle && !excludedSet.has(e.id));
-      return alt2 ? alt2.id : preferredIds[0];
+      if (LUMBAR_WARN_CAUTION.has(exId)) {
+        return `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 whitespace-nowrap" title="Exige coluna neutra rigorosa — avalie trocar se houver desconforto">Cautela lombar</span>`;
+      }
+      return '';
     }
 
-    function generateProgram(profile, excludedIds = []) {
+    function lumbarDisclaimerBanner() {
+      const enabled = !!(state && state.program && state.program.profile && state.program.profile.lumbarCare);
+      if (!enabled) return '';
+      return `
+        <div class="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-[11px] text-amber-900 leading-relaxed flex items-start gap-2">
+          <i data-lucide="shield-alert" class="w-4 h-4 text-amber-600 shrink-0 mt-0.5"></i>
+          <span><strong>Alerta lombar ativo:</strong> nenhum exercício é removido automaticamente — itens com <em>Atenção</em> ou <em>Cautela lombar</em> ficam sinalizados para você decidir se troca. Não substitui orientação médica ou fisioterapêutica.</span>
+        </div>
+      `;
+    }
+
+    const HIGH_AXIAL_FREE_IDS = new Set([
+      'terra_convencional', 'terra_sumo_barra', 'agach_livre_barra',
+      'agach_frontal', 'rdl_barra', 'terra_romeno_barra', 'good_morning',
+      'desenv_militar_pe', 'remada_curvada_barra', 'remada_pendlay'
+    ]);
+
+    function pickExercise(preferredIds, muscle, excludedSet, usedInWorkoutSet, opts = {}) {
+      const { previousSet = new Set(), level = 'Intermediário', goal = 'Hipertrofia', cycleNumber = 1 } = opts;
+      const targetSub = preferredIds.map(id => EX_MAP[id]).find(Boolean)?.sub || null;
+
+      // Build candidate pool from the ENTIRE catalog matching muscle + subdivision
+      let pool = EXERCISES.filter(e =>
+        e.muscle === muscle &&
+        (!targetSub || e.sub === targetSub) &&
+        !excludedSet.has(e.id) &&
+        !usedInWorkoutSet.has(e.id)
+      );
+      if (!pool.length) {
+        pool = EXERCISES.filter(e => e.muscle === muscle && !excludedSet.has(e.id) && !usedInWorkoutSet.has(e.id));
+      }
+      if (!pool.length) {
+        pool = EXERCISES.filter(e => e.muscle === muscle && !excludedSet.has(e.id));
+      }
+      if (!pool.length) return preferredIds[0];
+
+      const isConservative = level === 'Iniciante' || goal === 'Saúde Articular';
+      const prefRank = new Map(preferredIds.map((id, idx) => [id, idx]));
+
+      // Rotate tie-breaking deterministically across cycles so Ciclo 1 -> 2 -> 3 explores the catalog
+      const rotated = [...pool].sort((a, b) => a.id.localeCompare(b.id));
+      const rotIdx = new Map(rotated.map((e, idx) => [e.id, (idx + (cycleNumber - 1) * 2) % rotated.length]));
+
+      pool.sort((a, b) => {
+        // 1. Strongly prefer exercises NOT used in the previous cycle (when rotating)
+        const aPrev = previousSet.has(a.id) ? 1 : 0;
+        const bPrev = previousSet.has(b.id) ? 1 : 0;
+        if (aPrev !== bPrev) return aPrev - bPrev;
+
+        // 2. Respect level / joint-care safety
+        const aRisk = (isConservative && HIGH_AXIAL_FREE_IDS.has(a.id)) ? 1 : 0;
+        const bRisk = (isConservative && HIGH_AXIAL_FREE_IDS.has(b.id)) ? 1 : 0;
+        if (aRisk !== bRisk) return aRisk - bRisk;
+
+        // 3. Favor traditional preferred anchors first, then compounds on Força
+        const aPref = prefRank.has(a.id) ? (prefRank.get(a.id) - 10) : 0;
+        const bPref = prefRank.has(b.id) ? (prefRank.get(b.id) - 10) : 0;
+        const aGoal = (!isConservative && goal === 'Força' && a.stimulus === 'Composto') ? -3 : (isConservative && a.stimulus === 'Estabilizado' ? -2 : 0);
+        const bGoal = (!isConservative && goal === 'Força' && b.stimulus === 'Composto') ? -3 : (isConservative && b.stimulus === 'Estabilizado' ? -2 : 0);
+        const aScore = aPref + aGoal;
+        const bScore = bPref + bGoal;
+        if (aScore !== bScore) return aScore - bScore;
+
+        // 4. Deterministic cycle rotation across remaining valid variations in the subdivision
+        return (rotIdx.get(a.id) || 0) - (rotIdx.get(b.id) || 0);
+      });
+
+      return pool[0].id;
+    }
+
+    function generateProgram(profile, excludedIds = [], previousIds = [], cycleNumber = 1) {
       const excludedSet = new Set(excludedIds);
+      const previousSet = new Set(previousIds || []);
       const { days, level, goal } = profile;
       const splitType = profile.splitType || 'auto';
       const volumeMode = profile.volumeMode || 'padrao';
       const rir = getRirTarget(level, goal);
+      const pickOpts = { previousSet, level, goal, cycleNumber };
 
       function buildWorkout(code, title, subtitle, slots) {
         const used = new Set();
         const items = [];
         for (const slot of slots) {
-          const id = pickExercise(slot.prefs, slot.muscle, excludedSet, used);
+          const id = pickExercise(slot.prefs, slot.muscle, excludedSet, used, pickOpts);
           if (!id) continue;
           used.add(id);
           const ex = EX_MAP[id];
@@ -584,8 +689,8 @@
       const slotsFullA = [
         { muscle: 'Peitoral', prefs: ['sup_incl_halter', 'sup_maq_art', 'sup_reto_barra'], primary: true },
         { muscle: 'Costas', prefs: ['puxada_frente', 'barra_fixa_grav', 'pulldown_corda'], primary: true },
-        { muscle: 'Quadríceps', prefs: ['leg_press_45', 'agach_goblet'], primary: true },
-        { muscle: 'Adutores', prefs: ['agach_sumo', 'cadeira_adutora'], primary: false },
+        { muscle: 'Quadríceps', prefs: ['leg_press_45', 'agach_livre_barra', 'terra_trap_bar', 'agach_goblet'], primary: true },
+        { muscle: 'Adutores', prefs: ['agach_sumo', 'terra_sumo_barra', 'cadeira_adutora'], primary: false },
         { muscle: 'Quadríceps', prefs: ['cadeira_extensora', 'bulgaro_halter'], primary: false },
         { muscle: 'Posteriores', prefs: ['cadeira_flexora', 'mesa_flexora'], primary: false },
         { muscle: 'Costas', prefs: ['encolhimento_halter', 'remada_apoiada'], primary: false },
@@ -599,7 +704,7 @@
       const slotsFullB = [
         { muscle: 'Costas', prefs: ['remada_apoiada', 'remada_unilat', 'remada_baixa'], primary: true },
         { muscle: 'Peitoral', prefs: ['sup_reto_barra', 'sup_maq_art', 'flexao_bracos'], primary: true },
-        { muscle: 'Posteriores', prefs: ['stiff_halter'], primary: true },
+        { muscle: 'Posteriores', prefs: ['stiff_halter', 'rdl_barra', 'terra_convencional'], primary: true },
         { muscle: 'Ombros', prefs: ['desenv_halter', 'desenv_maq'], primary: false },
         { muscle: 'Peitoral', prefs: ['crossover_alta', 'sup_declinado'], primary: false },
         { muscle: 'Glúteos', prefs: ['elevacao_pelvica', 'ext_quadril_polia'], primary: false },
@@ -617,7 +722,7 @@
       // === UPPER / LOWER A/B/C/D (equilíbrio total — 11/11 grupos completos!) ===
       const slotsUpperA = [
         { muscle: 'Peitoral', prefs: ['sup_incl_halter', 'sup_maq_art'], primary: true },
-        { muscle: 'Costas', prefs: ['puxada_frente', 'barra_fixa_grav'], primary: true },
+        { muscle: 'Costas', prefs: ['puxada_frente', 'barra_fixa_livre', 'barra_fixa_grav'], primary: true },
         { muscle: 'Peitoral', prefs: ['crossover_alta', 'sup_declinado', 'crucifixo_cabo'], primary: false },
         { muscle: 'Costas', prefs: ['remada_apoiada', 'remada_baixa'], primary: false },
         { muscle: 'Ombros', prefs: ['elev_lat_cabo', 'elev_lat_halter'], primary: false },
@@ -627,8 +732,8 @@
       ];
 
       const slotsLowerA = [
-        { muscle: 'Quadríceps', prefs: ['leg_press_45', 'agach_goblet'], primary: true },
-        { muscle: 'Adutores', prefs: ['agach_sumo', 'cadeira_adutora'], primary: false },
+        { muscle: 'Quadríceps', prefs: ['leg_press_45', 'agach_livre_barra', 'terra_trap_bar', 'agach_goblet'], primary: true },
+        { muscle: 'Adutores', prefs: ['agach_sumo', 'terra_sumo_barra', 'cadeira_adutora'], primary: false },
         { muscle: 'Posteriores', prefs: ['cadeira_flexora', 'mesa_flexora'], primary: true },
         { muscle: 'Quadríceps', prefs: ['cadeira_extensora', 'bulgaro_halter'], primary: false },
         { muscle: 'Glúteos', prefs: ['elevacao_pelvica', 'ext_quadril_polia'], primary: false },
@@ -649,7 +754,7 @@
       ];
 
       const slotsLowerB = [
-        { muscle: 'Posteriores', prefs: ['stiff_halter'], primary: true },
+        { muscle: 'Posteriores', prefs: ['stiff_halter', 'rdl_barra', 'terra_convencional'], primary: true },
         { muscle: 'Quadríceps', prefs: ['agach_goblet', 'bulgaro_halter'], primary: true },
         { muscle: 'Posteriores', prefs: ['mesa_flexora', 'flexora_unilat'], primary: false },
         { muscle: 'Glúteos', prefs: ['cadeira_abdutora'], primary: false },
@@ -672,7 +777,7 @@
       ];
 
       const slotsPull = [
-        { muscle: 'Costas', prefs: ['puxada_frente', 'barra_fixa_grav'], primary: true },
+        { muscle: 'Costas', prefs: ['puxada_frente', 'barra_fixa_livre', 'barra_fixa_grav'], primary: true },
         { muscle: 'Costas', prefs: ['remada_apoiada', 'remada_unilat'], primary: true },
         { muscle: 'Costas', prefs: ['encolhimento_halter'], primary: false },
         { muscle: 'Costas', prefs: ['hiperext_lombar'], primary: false },
@@ -683,9 +788,9 @@
       ];
 
       const slotsLegs = [
-        { muscle: 'Quadríceps', prefs: ['leg_press_45', 'agach_goblet'], primary: true },
-        { muscle: 'Posteriores', prefs: ['stiff_halter'], primary: true },
-        { muscle: 'Adutores', prefs: ['agach_sumo', 'cadeira_adutora'], primary: false },
+        { muscle: 'Quadríceps', prefs: ['leg_press_45', 'agach_livre_barra', 'terra_trap_bar', 'agach_goblet'], primary: true },
+        { muscle: 'Posteriores', prefs: ['stiff_halter', 'rdl_barra', 'terra_convencional'], primary: true },
+        { muscle: 'Adutores', prefs: ['agach_sumo', 'terra_sumo_barra', 'cadeira_adutora'], primary: false },
         { muscle: 'Quadríceps', prefs: ['cadeira_extensora'], primary: false },
         { muscle: 'Posteriores', prefs: ['cadeira_flexora', 'mesa_flexora'], primary: false },
         { muscle: 'Glúteos', prefs: ['elevacao_pelvica'], primary: false },
@@ -710,7 +815,7 @@
 
       const slotsUpper2 = [
         { muscle: 'Peitoral', prefs: ['sup_incl_halter', 'sup_maq_art'], primary: true },
-        { muscle: 'Costas', prefs: ['puxada_frente', 'barra_fixa_grav'], primary: true },
+        { muscle: 'Costas', prefs: ['puxada_frente', 'barra_fixa_livre', 'barra_fixa_grav'], primary: true },
         { muscle: 'Costas', prefs: ['remada_apoiada', 'remada_unilat'], primary: true },
         { muscle: 'Peitoral', prefs: ['sup_reto_barra', 'sup_maq_art'], primary: false },
         { muscle: 'Ombros', prefs: ['desenv_halter', 'desenv_maq'], primary: false },
@@ -757,6 +862,7 @@
         version: 3,
         createdAt: new Date().toISOString(),
         splitName,
+        cycleNumber,
         profile: { ...profile, splitType: eff },
         workouts,
         completedInCycle: []
@@ -832,7 +938,7 @@
     ];
     const HEAVY_AXIAL_IDS = new Set([
       'stiff_halter', 'leg_press_45', 'agach_goblet', 'agach_sumo',
-      'bulgaro_halter', 'bom_dia', 'levantamento_terra', 'agach_barra'
+      'bulgaro_halter', 'bom_dia', 'levantamento_terra', 'agach_barra', 'terra_convencional', 'terra_trap_bar', 'terra_sumo_barra', 'agach_livre_barra', 'agach_frontal', 'rdl_barra', 'terra_romeno_barra', 'good_morning'
     ]);
 
     function computeBisetPairs(workout) {
@@ -918,7 +1024,7 @@
 
     function updateHeader() {
       const p = state.program.profile;
-      document.getElementById('header-subtitle').textContent = `${p.level} · ${p.goal}${p.volumeMode === 'enxuto' ? ' · Enxuto' : ''} · ${p.days}x/sem`;
+      document.getElementById('header-subtitle').textContent = `${p.level} · ${p.goal}${p.volumeMode === 'enxuto' ? ' · Enxuto' : ''}${p.lumbarCare ? ' · Alerta lombar' : ''} · ${p.days}x/sem`;
     }
 
     function updateNav() {
@@ -1097,7 +1203,7 @@
                     <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">${idx + 1}. ${ex.muscle}</span>
                     ${bsMeta ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-indigo-100 text-indigo-700">${bsMeta.label}</span>` : ''}
                     <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 text-slate-600">${ex.sub}</span>
-                    ${stimulusBadge(ex.stimulus)}
+                    ${stimulusBadge(ex.stimulus)}${lumbarBadge(ex.id)}${lumbarBadge(ex.id)}
                   </div>
                   <h3 class="text-sm font-bold text-slate-900 leading-snug">${ex.name}</h3>
                   <p class="text-[11px] text-slate-500 mt-0.5">${item.sets} séries × ${ex.isIsometric ? item.reps : item.reps + ' reps'} · ${item.rir}</p>
@@ -1168,6 +1274,7 @@
       return `
         <div class="space-y-3.5">
           ${mesoBanner}
+          ${lumbarDisclaimerBanner()}
           ${longHint}
           <!-- Workout Header Card -->
           <div class="bg-slate-900 text-white rounded-2xl p-4 shadow-sm">
@@ -2442,6 +2549,14 @@
             </div>
           </div>
 
+          <label class="flex items-start gap-2.5 p-3 rounded-xl border border-amber-200 bg-amber-50/70 cursor-pointer">
+            <input type="checkbox" name="lumbarCare" value="1" class="mt-0.5 w-4 h-4 accent-amber-600 shrink-0" ${p.lumbarCare ? 'checked' : ''} />
+            <span class="text-[11px] text-amber-900 leading-snug">
+              <strong class="block">Hérnia de disco lombar (apenas avisos)</strong>
+              Não remove exercícios automaticamente — só sinaliza <em>Atenção</em> / <em>Cautela lombar</em> para você decidir se troca manualmente.
+            </span>
+          </label>
+
           <button type="submit" class="w-full py-3.5 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-sm shadow-md">
             ${isRebuild ? 'Gerar Novo Programa (preservar histórico)' : 'Aplicar e Gerar Programa'}
           </button>
@@ -2457,20 +2572,26 @@
         level: fd.get('level'),
         goal: fd.get('goal'),
         splitType: fd.get('splitType') || 'auto',
-        volumeMode: fd.get('volumeMode') || 'padrao'
+        volumeMode: fd.get('volumeMode') || 'padrao',
+        lumbarCare: fd.get('lumbarCare') === '1'
       };
       const excludedIds = state.excludedExercises.map(x => x.id);
+      const prevIds = (state.program && state.program.workouts)
+        ? state.program.workouts.flatMap(w => (w.items || []).map(i => i.exerciseId))
+        : (state.lastCycleExerciseIds || []);
+      const nextCycle = ((state.program && state.program.cycleNumber) || 1) + 1;
+      state.lastCycleExerciseIds = prevIds;
       state.profile = profile;
-      state.program = generateProgram(profile, excludedIds);
+      state.program = generateProgram(profile, excludedIds, prevIds, nextCycle);
       state.activeWorkoutChecks = {};
       state.selectedWorkoutCode = state.program.workouts[0].code;
       state.chat.push({
         role: 'coach',
-        text: `Novo programa criado: ${state.program.splitName} (${profile.days}x/sem · ${profile.level} · ${profile.goal}). Treinos já realizados continuam salvos em Evolução e os pendentes foram renovados!`
+        text: `Ciclo ${nextCycle} criado: ${state.program.splitName} (${profile.days}x/sem · ${profile.level} · ${profile.goal}${profile.volumeMode === 'enxuto' ? ' · Enxuto' : ''}). Variações rotacionadas dentro das mesmas subdivisões musculares; histórico e cargas foram preservados!`
       });
       saveState();
       closeModal();
-      showToast(`Programa ${state.program.splitName} criado!`, 'success');
+      showToast(`Ciclo ${nextCycle} — ${state.program.splitName} criado!`, 'success');
       switchTab('programa');
     }
 
@@ -2698,7 +2819,7 @@
               <div class="flex items-center gap-1 mt-1 flex-wrap">
                 <span class="add-rank-badge px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${rank.cls} whitespace-nowrap">${rank.label}</span>
                 <span class="px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 text-slate-600 whitespace-nowrap">${e.sub}</span>
-                ${stimulusBadge(e.stimulus)}
+                ${stimulusBadge(e.stimulus)}${lumbarBadge(e.id)}
               </div>
               <div class="text-[10px] text-slate-500 mt-0.5 leading-snug">${e.muscle} · ${e.equipment}</div>
             </div>
@@ -2816,6 +2937,8 @@
     // =========================================================================
     let shortsActiveTab = 'yt';
 
+    let shortsHistoryPushed = false;
+
     function openShortsOverlay(exId) {
       const ex = EX_MAP[exId];
       if (!ex) return;
@@ -2825,9 +2948,23 @@
       document.getElementById('shorts-title').textContent = ex.name;
       renderShortsOverlayBody(ex);
       document.getElementById('shorts-overlay').classList.remove('hidden');
+      if (!shortsHistoryPushed && window.history && window.history.pushState) {
+        try {
+          window.history.pushState({ gym4meShorts: true }, '');
+          shortsHistoryPushed = true;
+        } catch (err) {}
+      }
       lucide.createIcons();
       if (shortsActiveTab === 'gif') loadExerciseDbGif(ex.id);
     }
+
+    window.addEventListener('popstate', () => {
+      const ov = document.getElementById('shorts-overlay');
+      if (ov && !ov.classList.contains('hidden')) {
+        shortsHistoryPushed = false;
+        closeShortsOverlay(true);
+      }
+    });
 
     function mountYtEmbed(vidId, title) {
       const wrap = document.getElementById('yt-player-wrap');
@@ -2985,9 +3122,16 @@
       `;
     }
 
-    function closeShortsOverlay() {
-      document.getElementById('shorts-overlay').classList.add('hidden');
+    function closeShortsOverlay(fromPopstate = false) {
+      const ov = document.getElementById('shorts-overlay');
+      if (ov) ov.classList.add('hidden');
+      const body = document.getElementById('shorts-body');
+      if (body) body.innerHTML = ''; // destroy iframe immediately so no lingering audio or extra history steps remain
       currentShortsExId = null;
+      if (!fromPopstate && shortsHistoryPushed && window.history && window.history.back) {
+        shortsHistoryPushed = false;
+        try { window.history.back(); } catch (err) {}
+      }
     }
 
     // =========================================================================
