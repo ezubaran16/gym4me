@@ -3229,17 +3229,51 @@
         clearTimeout(tid);
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         const json = await resp.json();
+        const EDB_MUSCLE_ALLOW = {
+          'Peitoral': ['chest', 'pectoral'],
+          'Costas': ['back', 'lats', 'traps', 'spine', 'lower back'],
+          'Ombros': ['shoulders', 'delts'],
+          'Bíceps': ['upper arms', 'biceps', 'forearms'],
+          'Tríceps': ['upper arms', 'triceps'],
+          'Quadríceps': ['upper legs', 'quads', 'quadriceps'],
+          'Posteriores': ['upper legs', 'hamstrings', 'glutes'],
+          'Glúteos': ['upper legs', 'glutes', 'hips', 'abductors'],
+          'Adutores': ['upper legs', 'adductors', 'glutes'],
+          'Panturrilhas': ['lower legs', 'calves', 'soleus'],
+          'Core': ['waist', 'abs', 'core', 'obliques']
+        };
+        const GENERIC_TOK = new Set(['band', 'cable', 'dumbbell', 'barbell', 'lever', 'smith', 'sled', 'side', 'one', 'two', 'arm', 'leg', 'seated', 'standing', 'lying', 'incline', 'decline', 'single', 'with', 'machine', 'assisted']);
+        const allowedParts = EDB_MUSCLE_ALLOW[ex.muscle] || [];
         const list = Array.isArray(json?.data) ? json.data : [];
         const qTokens = q.toLowerCase().split(/[^a-z0-9]+/).filter(t => t.length > 2);
+        const coreTokens = qTokens.filter(t => !GENERIC_TOK.has(t));
+
         let best = null, bestScore = 0;
         for (const cand of list) {
           if (!cand || !cand.gifUrl) continue;
+          // 1. Strict muscle/bodyPart guard so e.g. 'band side triceps extension' NEVER matches Glúteos!
+          const parts = [
+            ...(Array.isArray(cand.bodyParts) ? cand.bodyParts : []),
+            ...(Array.isArray(cand.targetMuscles) ? cand.targetMuscles : []),
+            ...(cand.bodyPart ? [cand.bodyPart] : []),
+            ...(cand.target ? [cand.target] : [])
+          ].map(x => String(x).toLowerCase());
+          if (parts.length && allowedParts.length) {
+            const muscleOk = parts.some(p => allowedParts.some(a => p.includes(a)));
+            if (!muscleOk) continue;
+          }
+
           const cname = String(cand.name || '').toLowerCase();
-          const score = qTokens.reduce((acc, tok) => acc + (cname.includes(tok) ? 1 : 0), 0);
+          // 2. Require at least 1 core movement word match (e.g. 'walk', 'curl', 'press', 'squat')
+          if (coreTokens.length) {
+            const coreHit = coreTokens.some(t => cname.includes(t));
+            if (!coreHit) continue;
+          }
+
+          const score = qTokens.reduce((acc, tok) => acc + (cname.includes(tok) ? (GENERIC_TOK.has(tok) ? 1 : 2) : 0), 0);
           if (score > bestScore) { bestScore = score; best = cand; }
         }
-        // Require at least 1 strong keyword overlap (2+ when query has 2+ tokens) to avoid wrong GIFs
-        const minNeeded = qTokens.length >= 2 ? 2 : 1;
+        const minNeeded = coreTokens.length ? 2 : 1;
         if (best && bestScore >= minNeeded) {
           exerciseDbCache[exId] = best;
           renderExerciseDbResult(box, best, ex, q);
