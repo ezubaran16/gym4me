@@ -481,6 +481,10 @@
       abd_infra_barra: 'LK973rUDRAg',
       prancha_lateral: 'uruOxgAcnxk',
       prancha_rkc: '9uX34tkHUto',
+      rosca_concentrada: 'QdVceXBR0k4',
+      agach_goblet: 'VagwTIgAG6c',
+      ponte_posterior: 'b8gAQOtLV3Q',
+      sumo_leg_press: 'D9WR6PoMYxs',
     };
 
     // English ExerciseDB search terms for name compatibility
@@ -2108,9 +2112,11 @@
 
     function renderCoachProposalCard(prop) {
       if (!prop) return '';
-      const diffBadge = prop.newMin !== prop.origMin
-        ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">~${prop.origMin} min → ~${prop.newMin} min</span>`
-        : `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold">~${prop.newMin} min</span>`;
+      const diffBadge = prop.allWorkoutsMap
+        ? `<span class="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">${(prop.changes || []).length} trocas</span>`
+        : prop.newMin !== prop.origMin
+        ? `<span class="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">~${prop.origMin} → ~${prop.newMin} min</span>`
+        : `<span class="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold">~${prop.newMin} min</span>`;
       const changesHtml = (prop.changes || []).map(c => `
         <li class="text-[11px] text-slate-700 flex items-start gap-1.5">
           <span class="mt-0.5 text-brand-600 font-bold">•</span>
