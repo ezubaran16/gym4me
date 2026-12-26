@@ -704,11 +704,32 @@
       let workouts = [];
       let splitName = '';
 
+      const slotsUpper2 = [
+        { muscle: 'Peitoral', prefs: ['sup_incl_halter', 'sup_maq_art'], primary: true },
+        { muscle: 'Costas', prefs: ['puxada_frente', 'barra_fixa_grav'], primary: true },
+        { muscle: 'Costas', prefs: ['remada_apoiada', 'remada_unilat'], primary: true },
+        { muscle: 'Peitoral', prefs: ['sup_reto_barra', 'sup_maq_art'], primary: false },
+        { muscle: 'Ombros', prefs: ['desenv_halter', 'desenv_maq'], primary: false },
+        { muscle: 'Ombros', prefs: ['elev_lat_cabo', 'elev_lat_halter'], primary: false },
+        { muscle: 'Ombros', prefs: ['face_pull', 'crucifixo_inv_maq'], primary: false },
+        { muscle: 'Costas', prefs: ['encolhimento_halter'], primary: false },
+        { muscle: 'Bíceps', prefs: ['rosca_inclinada', 'rosca_bayesian'], primary: false },
+        { muscle: 'Bíceps', prefs: ['rosca_martelo', 'rosca_inversa'], primary: false },
+        { muscle: 'Tríceps', prefs: ['triceps_testa_cabo', 'triceps_testa_halter'], primary: false },
+        { muscle: 'Tríceps', prefs: ['triceps_corda'], primary: false }
+      ];
+
       if (eff === 'AB') {
         splitName = `Full Body A/B (rodízio ${days}x/sem)`;
         workouts = [
           buildWorkout('A', 'Full Body A', 'Peito sup., largura, trapézio, ombro lat., bíceps longa, tríceps longa, quadríceps, adutores', slotsFullA),
           buildWorkout('B', 'Full Body B', 'Peito méd./inf., espessura, lombar, ombro ant./post., bíceps curta/braquial, posterior, glúteos, sóleo', slotsFullB)
+        ];
+      } else if (eff === 'AB_UL') {
+        splitName = `Superior / Inferior A/B (rodízio ${days}x/sem)`;
+        workouts = [
+          buildWorkout('A', 'Superior (Upper)', 'Peitoral, costas (largura, espessura e trapézio), ombros (3 porções), bíceps e tríceps', slotsUpper2),
+          buildWorkout('B', 'Inferior & Core (Lower)', 'Quadríceps, posteriores, glúteos, adutores, panturrilhas e core', slotsLegs)
         ];
       } else if (eff === 'ABC') {
         splitName = `Push / Pull / Legs (rodízio ${days}x/sem)`;
@@ -2276,12 +2297,13 @@
             <label class="text-xs font-bold text-slate-700 block mb-1.5">Estrutura da divisão (não fica travada aos dias)</label>
             <div class="grid grid-cols-2 gap-1.5">
               ${[
-                ['auto', 'Automática (Coach)'],
-                ['AB', 'A/B em rodízio (2 treinos)'],
-                ['ABC', 'A/B/C em rodízio (3 treinos)'],
-                ['ABCD', 'A/B/C/D (4 treinos)']
-              ].map(([val, lbl]) => `
-                <label class="cursor-pointer">
+                ['auto', 'Automática (Coach)', 'col-span-2'],
+                ['AB', 'Full Body A/B (2 treinos)', ''],
+                ['AB_UL', 'Superior / Inferior (2 treinos)', ''],
+                ['ABC', 'A/B/C em rodízio (3 treinos)', ''],
+                ['ABCD', 'A/B/C/D (4 treinos)', '']
+              ].map(([val, lbl, cls]) => `
+                <label class="cursor-pointer ${cls}">
                   <input type="radio" name="splitType" value="${val}" class="peer sr-only" ${(p.splitType || 'auto') === val ? 'checked' : ''} />
                   <div class="py-2 px-2 text-center rounded-xl border border-slate-200 text-[11px] font-bold text-slate-700 peer-checked:bg-slate-900 peer-checked:text-white peer-checked:border-slate-900 transition">${lbl}</div>
                 </label>
