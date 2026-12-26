@@ -408,7 +408,32 @@
       leg_press_45: 'waAxlYvtCcI',
       cadeira_extensora: 'u68RNdfZymA',
       cadeira_flexora: 'c3cng1WqREQ',
-      stiff_halter: '3bFsRPWZMfk'
+      stiff_halter: '3bFsRPWZMfk',
+      agach_livre_barra: 'PAw3blyDxM0',
+      terra_convencional: 'USWSV4LLe8I',
+      crucifixo_inv_maq: 'yV1_3qfmEG8',
+      face_pull: '-iPCIEEl_X4',
+      elevacao_pelvica: '6sTO9ejM-Ew',
+      cadeira_abdutora: 'zd06DHpjRmY',
+      cadeira_adutora: '1aATfJITaIw',
+      remada_curvada_barra: '3gFg5Seb0WU',
+      rosca_martelo: 'oHNTfzbJ13w',
+      rosca_scott: 'wiYKWO0AqvI',
+      pant_em_pe: '6ef2SvRZ9qI',
+      pant_sentado: 'qP9GavDpYmw',
+      sup_reto_halter: 'Cjh2fIMQHk0',
+      elev_frontal_barra_w: 'zc1EI5DYK9s',
+      remada_alta_barra_w: 'emPow6X_a_E',
+      remada_baixa: 'zw0lUIPCq-U',
+      peck_deck: '4BZpeIfxSVc',
+      encolhimento_halter: '9trJxITED2A',
+      hiperext_lombar: 'WMmdNC1qr8k',
+      elev_lat_cabo: '3vbYw9xklBc',
+      triceps_testa_cabo: 'LOCarvWMhNQ',
+      mesa_flexora: 'IXg1PQ_5gmw',
+      rdl_barra: 'C1vx-RnVKF0',
+      agach_sumo: 'shzuGpBi2d0',
+      prancha_isometrica: 'uxPlAbWFUDs',
     };
 
     // English ExerciseDB search terms for name compatibility
@@ -602,17 +627,41 @@
       'Core': { bg: 'bg-slate-100 border-slate-300 text-slate-700', code: 'CR' }
     };
 
+    function getEquipmentBadge(equipment = '') {
+      const eq = String(equipment || '').toLowerCase();
+      if (eq.includes('polia') || eq.includes('cabo')) return { icon: 'arrow-down-up', label: 'Polia' };
+      if (eq.includes('smith')) return { icon: 'sliders-vertical', label: 'Smith' };
+      if (eq.includes('máquina') || eq.includes('maquina') || eq.includes('leg') || eq.includes('hack')) return { icon: 'box', label: 'Máq.' };
+      if (eq.includes('halter')) return { icon: 'dumbbell', label: 'Halter' };
+      if (eq.includes('barra w')) return { icon: 'waves', label: 'Barra W' };
+      if (eq.includes('barra')) return { icon: 'minus', label: 'Barra' };
+      if (eq.includes('band') || eq.includes('elástico') || eq.includes('elastico')) return { icon: 'git-commit-horizontal', label: 'Band' };
+      if (eq.includes('anilha')) return { icon: 'disc', label: 'Anilha' };
+      if (eq.includes('corporal') || eq.includes('solo') || eq.includes('paralelas')) return { icon: 'user', label: 'Corpo' };
+      if (eq.includes('banco')) return { icon: 'rectangle-horizontal', label: 'Banco' };
+      return { icon: 'activity', label: 'Treino' };
+    }
+
     function renderExerciseThumb(ex, sizeClass = 'w-12 h-12') {
       const vidId = SHORT_IDS[ex.id];
+      const st = MUSCLE_TILE_STYLE[ex.muscle] || { bg: 'bg-slate-100 border-slate-200 text-slate-600', code: 'EX' };
+      const eqBadge = getEquipmentBadge(ex.equipment);
+      const fallbackHtml = `<div class="w-full h-full flex flex-col items-center justify-center leading-none ${st.bg}">
+        <i data-lucide="${eqBadge.icon}" class="w-4 h-4 opacity-90"></i>
+        <span class="text-[8px] font-extrabold mt-0.5 tracking-tight">${eqBadge.label}</span>
+      </div>`;
       if (vidId) {
         return `<button type="button" onclick="event.stopPropagation(); openShortsOverlay('${ex.id}')" class="relative ${sizeClass} rounded-xl overflow-hidden shrink-0 border border-slate-200 bg-slate-100 group" title="Ver execução de ${escapeHtml(ex.name)}">
-          <img src="https://i.ytimg.com/vi/${vidId}/mqdefault.jpg" alt="${escapeHtml(ex.name)}" class="w-full h-full object-cover group-hover:scale-105 transition" loading="lazy" />
+          <img src="https://i.ytimg.com/vi/${vidId}/mqdefault.jpg" alt="${escapeHtml(ex.name)}" class="w-full h-full object-cover group-hover:scale-105 transition" loading="lazy" onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex';" />
+          <div style="display:none" class="w-full h-full flex-col items-center justify-center leading-none ${st.bg}">
+            <i data-lucide="${eqBadge.icon}" class="w-4 h-4 opacity-90"></i>
+            <span class="text-[8px] font-extrabold mt-0.5 tracking-tight">${eqBadge.label}</span>
+          </div>
         </button>`;
       }
-      const st = MUSCLE_TILE_STYLE[ex.muscle] || { bg: 'bg-slate-100 border-slate-200 text-slate-600', code: 'EX' };
-      return `<button type="button" onclick="event.stopPropagation(); openShortsOverlay('${ex.id}')" class="${sizeClass} rounded-xl shrink-0 border ${st.bg} flex flex-col items-center justify-center font-extrabold leading-none hover:brightness-95 transition" title="Ver execução de ${escapeHtml(ex.name)}">
-        <span class="text-[11px] tracking-tight">${st.code}</span>
-        <span class="text-[7px] font-semibold opacity-70 mt-0.5 uppercase">${(ex.stimulus || '').slice(0, 5)}</span>
+      return `<button type="button" onclick="event.stopPropagation(); openShortsOverlay('${ex.id}')" class="${sizeClass} rounded-xl shrink-0 border ${st.bg} flex flex-col items-center justify-center leading-none hover:brightness-95 transition overflow-hidden" title="${escapeHtml(ex.muscle)} · ${escapeHtml(ex.equipment || '')} — tocar para ver execução">
+        <i data-lucide="${eqBadge.icon}" class="w-4 h-4 opacity-90"></i>
+        <span class="text-[8px] font-extrabold mt-0.5 tracking-tight">${eqBadge.label}</span>
       </button>`;
     }
 
@@ -725,6 +774,14 @@
     const LOWER_EMPHASIS_MUSCLES = new Set(['Glúteos', 'Posteriores', 'Quadríceps']);
     const UPPER_EMPHASIS_MUSCLES = new Set(['Peitoral', 'Costas', 'Ombros']);
 
+    // Niche / less-common exercises pushed behind everyday gym classics in automatic generation
+    // (All remain 100% available for manual Swap / Add!)
+    const NICHE_EXERCISE_IDS = new Set([
+      'rosca_bayesian', 'good_morning', 'rosca_spider', 'rosca_zottman',
+      'sissy_squat', 'agach_pistol_box', 'flexao_nordica_ass',
+      'pant_tibial', 'remada_pendlay', 'flexao_nordica_reversa'
+    ]);
+
     const HIGH_AXIAL_FREE_IDS = new Set([
       'terra_convencional', 'terra_sumo_barra', 'agach_livre_barra',
       'agach_frontal', 'rdl_barra', 'terra_romeno_barra', 'good_morning',
@@ -768,6 +825,11 @@
         const aRisk = (isConservative && HIGH_AXIAL_FREE_IDS.has(a.id)) ? 1 : 0;
         const bRisk = (isConservative && HIGH_AXIAL_FREE_IDS.has(b.id)) ? 1 : 0;
         if (aRisk !== bRisk) return aRisk - bRisk;
+
+        // 2b. Strongly prefer classic everyday gym exercises over niche/exotic variations
+        const aNiche = NICHE_EXERCISE_IDS.has(a.id) ? 1 : 0;
+        const bNiche = NICHE_EXERCISE_IDS.has(b.id) ? 1 : 0;
+        if (aNiche !== bNiche) return aNiche - bNiche;
 
         // 3. Favor traditional preferred anchors first, then compounds on Força
         const aPref = prefRank.has(a.id) ? (prefRank.get(a.id) - 10) : 0;
