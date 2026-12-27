@@ -4086,19 +4086,74 @@ Pedido do usuário: ${text}`;
     // =========================================================================
     // VIEW: EVOLUÇÃO (History strictly preserved across program rebuilds!)
     // =========================================================================
+    function applyPlateauDeload(exId, curWeight) {
+      const ex = EX_MAP[exId];
+      if (!ex || !curWeight) return;
+      const nextVal = ex.isIsometric
+        ? Math.max(10, Math.round(curWeight * 0.9))
+        : Math.max(1, Math.round(curWeight * 0.9 * 2) / 2);
+      setWeight(exId, nextVal);
+      showToast(`${ex.name}: deload -10% aplicado (${curWeight} → ${nextVal}${ex.isIsometric ? 's' : ' kg'}) para recuperar e voltar mais forte.`, 'success');
+      render();
+    }
+
+    function openPlateauSwap(exId) {
+      const workouts = (state.program && state.program.workouts) || [];
+      for (const w of workouts) {
+        const it = (w.items || []).find(x => x.exerciseId === exId);
+        if (it) {
+          openSwapModal(w.code, it.uid);
+          return;
+        }
+      }
+      showToast('Este exercício não está mais no programa atual.', 'info');
+    }
+
     function renderEvolucao() {
       const totalWorkouts = state.history.length;
       const nowMs = Date.now();
       const sevenDaysAgo = nowMs - 7 * 86400000;
+      const twentyEightDaysAgo = nowMs - 28 * 86400000;
       const setsLast7d = state.history
         .filter(h => new Date(h.date).getTime() >= sevenDaysAgo)
         .reduce((a, h) => a + (h.setsCompleted || 0), 0);
       const workoutsLast7d = state.history
         .filter(h => new Date(h.date).getTime() >= sevenDaysAgo).length;
+      const workoutsLast28d = state.history
+        .filter(h => new Date(h.date).getTime() >= twentyEightDaysAgo).length;
+      const target28d = Math.max(1, (state.program.profile.days || 4) * 4);
+      const adherencePct = Math.min(100, Math.round((workoutsLast28d / target28d) * 100));
 
       const meso = getMesocycleInfo();
       const exHistMap = getExerciseHistoryMap();
       const { plateaus, progressedCount } = getPlateausAndProgress(exHistMap);
+
+      // Compute relative % progression per exercise (first recorded vs latest, unit-aware kg/s)
+      const exPctRows = [];
+      let totalPRs = 0;
+      Object.entries(exHistMap).forEach(([id, logs]) => {
+        const ex = EX_MAP[id];
+        if (!ex) return;
+        const valid = logs.filter(l => l.weight > 0);
+        if (valid.length < 2) return;
+        const first = valid[0].weight;
+        const latest = valid[valid.length - 1].weight;
+        const best = Math.max(...valid.map(l => l.weight));
+        const pct = ((latest - first) / first) * 100;
+        const isPR = latest >= best && latest > first;
+        if (isPR) totalPRs++;
+        exPctRows.push({
+          id,
+          name: ex.name,
+          unit: ex.isIsometric ? 's' : ' kg',
+          first,
+          latest,
+          pct,
+          isPR,
+          sessions: valid.length
+        });
+      });
+      exPctRows.sort((a, b) => b.pct - a.pct);
 
       const trackableIds = Object.keys(exHistMap).filter(id => {
         const ex = EX_MAP[id];
@@ -4107,6 +4162,27 @@ Pedido do usuário: ${text}`;
       if (!selectedProgressExId || !trackableIds.includes(selectedProgressExId)) {
         selectedProgressExId = trackableIds[0] || '';
       }
+
+      // Compute per-session PR count comparing chronologically against best prior weight
+      const sessionMetaById = {};
+      const priorBest = {};
+      const chronHist = [...state.history].reverse();
+      chronHist.forEach(h => {
+        let prs = 0;
+        let tracked = 0;
+        (h.exercises || []).forEach(e => {
+          const w = Number(e.weight || 0);
+          if (w <= 0) return;
+          tracked++;
+          if (priorBest[e.exerciseId] === undefined) {
+            priorBest[e.exerciseId] = w;
+          } else if (w > priorBest[e.exerciseId]) {
+            prs++;
+            priorBest[e.exerciseId] = w;
+          }
+        });
+        sessionMetaById[h.id] = { prs, tracked };
+      });
 
       const mesoCard = `
         <div class="rounded-2xl border p-4 shadow-sm ${
@@ -4136,20 +4212,62 @@ Pedido do usuário: ${text}`;
         </div>
       `;
 
+      const pctBoardHtml = exPctRows.length ? `
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <div class="flex items-center justify-between gap-2 mb-2.5">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">Evolução Real por Exercício (%)</h3>
+            <span class="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">${totalPRs} ${totalPRs === 1 ? 'PR' : 'PRs'}</span>
+          </div>
+          <div class="space-y-1.5">
+            ${exPctRows.slice(0, 8).map(r => {
+              const sign = r.pct > 0 ? '+' : '';
+              const pctStr = `${sign}${r.pct.toFixed(0)}%`;
+              const cls = r.pct > 0 ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : (r.pct < 0 ? 'text-rose-700 bg-rose-50 border-rose-200' : 'text-slate-600 bg-slate-50 border-slate-200');
+              return `
+                <div class="flex items-center justify-between gap-2 text-xs bg-slate-50/70 rounded-xl px-2.5 py-2 border border-slate-100">
+                  <div class="min-w-0">
+                    <div class="font-semibold text-slate-800 truncate">${escapeHtml(r.name)}</div>
+                    <div class="text-[10px] text-slate-500 tabular-nums">${r.first}${r.unit} → ${r.latest}${r.unit} · ${r.sessions} sessões</div>
+                  </div>
+                  <div class="flex items-center gap-1 shrink-0">
+                    ${r.isPR ? '<span class="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9px] font-extrabold uppercase">PR</span>' : ''}
+                    <span class="px-2 py-0.5 rounded-md border text-[11px] font-extrabold tabular-nums ${cls}">${pctStr}</span>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <p class="text-[10px] text-slate-400 mt-2 leading-relaxed">Compara cada exercício apenas com ele mesmo (primeira marca vs. última), sem misturar perna com braço.</p>
+        </div>
+      ` : '';
+
       const plateauHtml = plateaus.length ? `
         <div class="bg-amber-50/70 rounded-2xl border border-amber-200 p-4">
-          <h3 class="text-xs font-bold text-amber-800 mb-2 flex items-center gap-1.5">
+          <h3 class="text-xs font-bold text-amber-800 mb-1.5 flex items-center gap-1.5">
             <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>
             <span>Possível estagnação (${plateaus.length})</span>
           </h3>
-          <p class="text-[11px] text-amber-700 mb-2 leading-relaxed">Mesma carga nas últimas 3 sessões registradas. Tente +1–2 repetições com técnica limpa, uma semana leve (-10% carga) ou trocar variação:</p>
-          <div class="space-y-1.5">
-            ${plateaus.slice(0, 5).map(p => `
-              <div class="flex items-center justify-between text-xs bg-white rounded-lg px-2.5 py-1.5 border border-amber-100">
-                <span class="font-semibold text-slate-800 truncate pr-2">${p.name}</span>
-                <span class="text-[11px] font-bold text-amber-700 shrink-0">${p.weight} kg</span>
-              </div>
-            `).join('')}
+          <p class="text-[11px] text-amber-800/90 mb-2.5 leading-relaxed">Mesma carga nas últimas 3 sessões. Ordem recomendada pela ciência: <strong>1)</strong> buscar +1–2 reps ou pausa limpa, <strong>2)</strong> deload (-10% por 1 semana), <strong>3)</strong> trocar variação.</p>
+          <div class="space-y-2">
+            ${plateaus.slice(0, 5).map(p => {
+              const ex = EX_MAP[p.exerciseId || p.id];
+              const exId = p.exerciseId || p.id || (Object.values(EX_MAP).find(x => x.name === p.name)?.id || '');
+              const inProg = exId && (state.program.workouts || []).some(w => (w.items || []).some(it => it.exerciseId === exId));
+              const unit = (ex && ex.isIsometric) ? 's' : ' kg';
+              return `
+                <div class="bg-white rounded-xl px-3 py-2 border border-amber-100 space-y-1.5">
+                  <div class="flex items-center justify-between text-xs">
+                    <span class="font-bold text-slate-800 truncate pr-2">${escapeHtml(p.name)}</span>
+                    <span class="text-[11px] font-bold text-amber-700 shrink-0 tabular-nums">${p.weight}${unit}</span>
+                  </div>
+                  ${exId ? `
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" onclick="applyPlateauDeload('${exId}', ${Number(p.weight) || 0})" class="flex-1 py-1 px-2 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[10px] font-bold transition">Deload -10%</button>
+                    ${inProg ? `<button type="button" onclick="openPlateauSwap('${exId}')" class="flex-1 py-1 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold transition">Trocar variação</button>` : ''}
+                  </div>` : ''}
+                </div>
+              `;
+            }).join('')}
           </div>
         </div>
       ` : '';
@@ -4158,6 +4276,10 @@ Pedido do usuário: ${text}`;
         ? state.history.slice(0, 15).map(h => {
             const dt = new Date(h.date);
             const dateStr = dt.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+            const meta = sessionMetaById[h.id] || { prs: 0, tracked: 0 };
+            const statusLabel = meta.prs > 0
+              ? `<span class="text-emerald-700 font-extrabold">+${meta.prs} ${meta.prs === 1 ? 'PR' : 'PRs'}</span>`
+              : (meta.tracked > 0 ? '<span class="text-slate-500">cargas estáveis</span>' : '<span class="text-slate-400">registrado</span>');
             return `
               <div class="bg-white rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-2">
                 <div class="min-w-0">
@@ -4169,7 +4291,7 @@ Pedido do usuário: ${text}`;
                 </div>
                 <div class="text-right shrink-0">
                   <div class="text-xs font-extrabold text-brand-700">${h.setsCompleted} séries</div>
-                  <div class="text-[10px] text-slate-400">${(h.totalVolume || 0).toLocaleString('pt-BR')} kg ton.</div>
+                  <div class="text-[10px]">${statusLabel}</div>
                 </div>
               </div>
             `;
@@ -4180,14 +4302,14 @@ Pedido do usuário: ${text}`;
               <i data-lucide="bar-chart-3" class="w-6 h-6"></i>
             </div>
             <h3 class="text-sm font-bold text-slate-800">Nenhum treino concluído ainda</h3>
-            <p class="text-xs text-slate-500 mt-1">Conclua um treino na aba <strong>Hoje</strong> (ou simule dados na aba <strong>Testes</strong>) para acompanhar consistência, séries por músculo e evolução de carga por exercício.</p>
+            <p class="text-xs text-slate-500 mt-1">Conclua um treino na aba <strong>Hoje</strong> (ou simule dados na aba <strong>Testes</strong>) para acompanhar evolução percentual por exercício, séries por músculo e possíveis platôs.</p>
           </div>
         `;
 
       const exerciseSelectHtml = trackableIds.length ? `
         <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
           <div class="flex items-center justify-between gap-2 mb-2.5">
-            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">Evolução por Exercício (Carga & e1RM)</h3>
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">Curva de Carga & e1RM</h3>
           </div>
           <select onchange="selectProgressExercise(this.value)" class="w-full mb-3 px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-slate-50 text-slate-800 focus:border-brand-600 focus:outline-none">
             ${trackableIds.map(id => `<option value="${id}" ${id === selectedProgressExId ? 'selected' : ''}>${escapeHtml(EX_MAP[id].name)}</option>`).join('')}
@@ -4195,7 +4317,7 @@ Pedido do usuário: ${text}`;
           <div class="relative h-52">
             <canvas id="chart-volume"></canvas>
           </div>
-          <p class="text-[10px] text-slate-400 mt-2 leading-relaxed">Compara sempre o <strong>mesmo exercício</strong> (kg usados e 1RM estimado por Epley), sem misturar cargas de perna com braço.</p>
+          <p class="text-[10px] text-slate-400 mt-2 leading-relaxed">Acompanhe sempre o <strong>mesmo exercício</strong> (kg usados e 1RM estimado por Epley).</p>
         </div>
       ` : '';
 
@@ -4209,25 +4331,26 @@ Pedido do usuário: ${text}`;
               <div class="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">${workoutsLast7d}<span class="text-xs font-semibold text-slate-400"> / ${state.program.profile.days}x</span></div>
             </div>
             <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
-              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Séries Efetivas (7 dias)</div>
-              <div class="text-2xl font-extrabold text-brand-700 mt-1 tabular-nums">${setsLast7d}</div>
+              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Aderência (4 sem.)</div>
+              <div class="text-2xl font-extrabold text-brand-700 mt-1 tabular-nums">${adherencePct}%</div>
             </div>
             <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
               <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Cargas em Evolução</div>
               <div class="text-2xl font-extrabold text-emerald-700 mt-1 tabular-nums">${progressedCount}</div>
             </div>
             <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
-              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Treinos Salvos</div>
-              <div class="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">${totalWorkouts}</div>
+              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Séries Efetivas (7d)</div>
+              <div class="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">${setsLast7d}</div>
             </div>
           </div>
 
           ${plateauHtml}
+          ${pctBoardHtml}
           ${exerciseSelectHtml}
 
           ${totalWorkouts ? `
           <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Séries por Grupo Muscular</h3>
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Séries por Grupo Muscular (7d)</h3>
             <div class="relative h-56">
               <canvas id="chart-muscles"></canvas>
             </div>
