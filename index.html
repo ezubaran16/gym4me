@@ -1776,7 +1776,7 @@
                 </div>
                 <div class="min-w-0">
                   <div class="text-xs font-bold text-slate-800 truncate">${idx + 1}. ${ex.name}</div>
-                  <div class="text-[11px] text-emerald-700 font-medium">${item.sets}×${ex.isIsometric ? item.reps : item.reps + ' reps'}${wVal ? ' · ' + wVal + ' kg' : ''}</div>
+                  <div class="text-[11px] text-emerald-700 font-medium">${item.sets}×${ex.isIsometric ? item.reps : item.reps + ' reps'}${wVal ? ' · ' + wVal + (ex.isIsometric ? 's' : ' kg') : ''}</div>
                 </div>
               </div>
               <span class="text-[11px] font-semibold text-emerald-700 shrink-0 flex items-center gap-0.5">
@@ -1792,7 +1792,7 @@
         const timerLabel = isBisetFirst
           ? `Bi-set ${bsMeta.letter}1 → ${bsMeta.letter}2`
           : (bsMeta && bsMeta.order === 2 ? `Descanso após ${bsMeta.letter}2` : 'Descanso entre séries');
-        const safeTimerCtx = `${ex.name}${wVal ? ' (' + wVal + ' kg)' : ''}`.replace(/'/g, '’');
+        const safeTimerCtx = `${ex.name}${wVal ? ' (' + wVal + (ex.isIsometric ? 's' : ' kg') + ')' : ''}`.replace(/'/g, '’');
 
         const setButtons = Array.from({ length: item.sets }, (_, sIdx) => {
           const done = !!checks[sIdx];
@@ -1854,8 +1854,8 @@
             <!-- Load input (Rule 9) -->
             <div class="mt-3 flex items-center gap-2">
               <label class="flex-1 flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus-within:border-brand-600 focus-within:ring-2 focus-within:ring-brand-100 transition">
-                <span class="text-[11px] font-semibold text-slate-500">Carga (kg)</span>
-                <input type="number" step="0.5" min="0" inputmode="decimal" placeholder="Ex: 20" value="${wVal}" onchange="setWeight('${ex.id}', this.value)" oninput="setWeight('${ex.id}', this.value)" class="w-20 text-right bg-transparent text-sm font-extrabold text-slate-900 focus:outline-none" />
+                <span class="text-[11px] font-semibold text-slate-500">${ex.isIsometric ? 'Tempo (seg)' : 'Carga (kg)'}</span>
+                <input type="number" step="${ex.isIsometric ? '1' : '0.5'}" min="0" inputmode="${ex.isIsometric ? 'numeric' : 'decimal'}" placeholder="${ex.isIsometric ? 'Ex: 45' : 'Ex: 20'}" value="${wVal}" onchange="setWeight('${ex.id}', this.value)" oninput="setWeight('${ex.id}', this.value)" class="w-20 text-right bg-transparent text-sm font-extrabold text-slate-900 focus:outline-none" />
               </label>
               <button onclick="startTimer(${timerRest}, '${timerLabel}', '${safeTimerCtx}')" class="px-3 py-2.5 rounded-xl ${isBisetFirst ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'} text-xs font-semibold flex items-center gap-1 shrink-0" title="${isBisetFirst ? 'Transição rápida para ' + bsMeta.letter + '2' : 'Iniciar descanso'}">
                 <i data-lucide="timer" class="w-3.5 h-3.5"></i>
@@ -2384,7 +2384,7 @@
                 </div>
               </div>
               <div class="flex items-center justify-between sm:justify-end gap-2 sm:gap-1 pl-12 sm:pl-0 shrink-0 w-full sm:w-auto">
-                <input type="number" step="0.5" min="0" inputmode="decimal" placeholder="kg" value="${wVal}" onchange="setWeight('${ex.id}', this.value)" class="w-20 sm:w-14 h-9 sm:h-8 rounded-lg bg-slate-50 border border-slate-200 text-center text-xs font-bold text-slate-900 focus:border-brand-600 focus:outline-none" title="Carga inicial (kg)" />
+                <input type="number" step="${ex.isIsometric ? '1' : '0.5'}" min="0" inputmode="${ex.isIsometric ? 'numeric' : 'decimal'}" placeholder="${ex.isIsometric ? 'seg' : 'kg'}" value="${wVal}" onchange="setWeight('${ex.id}', this.value)" class="w-20 sm:w-14 h-9 sm:h-8 rounded-lg bg-slate-50 border border-slate-200 text-center text-xs font-bold text-slate-900 focus:border-brand-600 focus:outline-none" title="${ex.isIsometric ? 'Tempo por série (segundos)' : 'Carga inicial (kg)'}" />
                 <button onclick="openShortsOverlay('${ex.id}')" class="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-slate-100 hover:bg-brand-50 text-slate-600 hover:text-brand-700 flex items-center justify-center" title="Ver execução">
                   <i data-lucide="play" class="w-3.5 h-3.5"></i>
                 </button>
