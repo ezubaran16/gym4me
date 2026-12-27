@@ -1475,25 +1475,139 @@
       } catch (_) {}
     }
 
-    function startTimer(seconds, label = 'Descanso entre séries') {
+    let timerEndTime = null;
+    let timerLabelCurrent = 'Descanso entre séries';
+    let timerContextCurrent = '';
+    let _timerWakeLock = null;
+    let _notifAskedThisSession = false;
+
+    function formatClockTime(ts) {
+      try {
+        return new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      } catch (_) {
+        const d = new Date(ts);
+        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      }
+    }
+
+    async function requestTimerWakeLock() {
+      try {
+        if (!('wakeLock' in navigator) || document.hidden || !timerEndTime) return;
+        if (_timerWakeLock && !_timerWakeLock.released) return;
+        _timerWakeLock = await navigator.wakeLock.request('screen');
+        _timerWakeLock.addEventListener('release', () => { _timerWakeLock = null; });
+      } catch (_) {}
+    }
+
+    function releaseTimerWakeLock() {
+      try {
+        if (_timerWakeLock) {
+          const wl = _timerWakeLock;
+          _timerWakeLock = null;
+          wl.release().catch(() => {});
+        }
+      } catch (_) {}
+    }
+
+    function maybeRequestNotificationPermission() {
+      try {
+        if (_notifAskedThisSession || typeof Notification === 'undefined') return;
+        if (Notification.permission === 'default') {
+          _notifAskedThisSession = true;
+          Notification.requestPermission().catch(() => {});
+        }
+      } catch (_) {}
+    }
+
+    function showRestNotification(title, body, opts = {}) {
+      try {
+        if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+        const payload = {
+          body,
+          tag: 'gym4me-rest',
+          renotify: !!opts.renotify,
+          silent: !opts.vibrate,
+          vibrate: opts.vibrate ? [150, 80, 150] : undefined,
+        };
+        if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+          navigator.serviceWorker.ready.then(reg => {
+            if (reg && typeof reg.showNotification === 'function') {
+              reg.showNotification(title, payload).catch(() => {});
+            }
+          }).catch(() => {});
+        } else {
+          new Notification(title, payload);
+        }
+      } catch (_) {}
+    }
+
+    function closeRestNotification() {
+      try {
+        if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+          navigator.serviceWorker.ready.then(reg => {
+            if (reg && typeof reg.getNotifications === 'function') {
+              reg.getNotifications({ tag: 'gym4me-rest' }).then(list => list.forEach(n => n.close())).catch(() => {});
+            }
+          }).catch(() => {});
+        }
+      } catch (_) {}
+    }
+
+    function syncRunningRestNotification() {
+      if (!timerEndTime) return;
+      const endsAt = formatClockTime(timerEndTime);
+      const body = timerContextCurrent
+        ? `${timerLabelCurrent} · ${timerContextCurrent}`
+        : timerLabelCurrent;
+      showRestNotification(`Descanso até ${endsAt}`, body, { renotify: false, vibrate: false });
+    }
+
+    function finishTimerCycle() {
+      const doneContext = timerContextCurrent;
+      stopTimer(true);
+      playTimerDoneAlert();
+      showRestNotification(
+        'Descanso concluído!',
+        doneContext ? `Hora da próxima série: ${doneContext}` : 'Bora para a próxima série!',
+        { renotify: true, vibrate: true }
+      );
+      showToast('Descanso concluído! Bora para a próxima série 💪', 'success');
+    }
+
+    function tickTimer() {
+      if (!timerEndTime) return;
+      const rem = Math.ceil((timerEndTime - Date.now()) / 1000);
+      if (rem <= 0) {
+        finishTimerCycle();
+        return;
+      }
+      timerSeconds = rem;
+      updateTimerUI();
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && timerEndTime) {
+        tickTimer();
+        requestTimerWakeLock();
+      }
+    });
+
+    function startTimer(seconds, label = 'Descanso entre séries', context = '') {
       if (timerInterval) clearInterval(timerInterval);
       unlockTimerAudio();
-      timerSeconds = seconds;
+      maybeRequestNotificationPermission();
+      timerLabelCurrent = label || 'Descanso entre séries';
+      timerContextCurrent = context || '';
+      timerEndTime = Date.now() + Math.max(5, seconds) * 1000;
+      timerSeconds = Math.max(5, seconds);
       const lblEl = document.getElementById('timer-label');
-      if (lblEl) lblEl.textContent = label || 'Descanso entre séries';
+      if (lblEl) lblEl.textContent = timerLabelCurrent;
       document.getElementById('timer-drawer').classList.remove('hidden');
       document.getElementById('btn-timer-pill').classList.remove('hidden');
       updateTimerUI();
-      timerInterval = setInterval(() => {
-        timerSeconds--;
-        if (timerSeconds <= 0) {
-          stopTimer();
-          playTimerDoneAlert();
-          showToast('Descanso concluído! Bora para a próxima série 💪', 'success');
-          return;
-        }
-        updateTimerUI();
-      }, 1000);
+      requestTimerWakeLock();
+      syncRunningRestNotification();
+      timerInterval = setInterval(tickTimer, 250);
     }
 
     function updateTimerUI() {
@@ -1503,12 +1617,18 @@
     }
 
     function adjustTimer(delta) {
-      timerSeconds = Math.max(5, timerSeconds + delta);
-      updateTimerUI();
+      if (!timerEndTime) return;
+      const minEnd = Date.now() + 5000;
+      timerEndTime = Math.max(minEnd, timerEndTime + delta * 1000);
+      tickTimer();
+      syncRunningRestNotification();
     }
 
-    function stopTimer() {
+    function stopTimer(keepDoneNotif = false) {
       if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+      timerEndTime = null;
+      releaseTimerWakeLock();
+      if (!keepDoneNotif) closeRestNotification();
       document.getElementById('timer-drawer').classList.add('hidden');
       document.getElementById('btn-timer-pill').classList.add('hidden');
     }
@@ -1584,6 +1704,17 @@
         `;
       }).join('');
 
+      const isItemDone = (it) => {
+        const ch = state.activeWorkoutChecks[it.uid] || [];
+        return ch.length === it.sets && ch.every(Boolean);
+      };
+      const interactedItem = lastInteractedUid ? orderedItems.find(it => it.uid === lastInteractedUid && !isItemDone(it)) : null;
+      const activeFocusItem = interactedItem || orderedItems.find(it => !isItemDone(it)) || null;
+      const activeFocusUid = activeFocusItem ? activeFocusItem.uid : null;
+      const activeBisetLetter = (bisetOn && activeFocusUid && bisetInfo.metaByUid[activeFocusUid])
+        ? bisetInfo.metaByUid[activeFocusUid].letter
+        : null;
+
       const cards = orderedItems.map((item, idx) => {
         const ex = EX_MAP[item.exerciseId];
         if (!ex) return '';
@@ -1592,17 +1723,43 @@
         const allDone = checks.length === item.sets && checks.every(Boolean);
 
         const bsMeta = bisetOn ? bisetInfo.metaByUid[item.uid] : null;
+        const isFocused = !allDone && (
+          item.uid === activeFocusUid ||
+          (activeBisetLetter && bsMeta && bsMeta.letter === activeBisetLetter)
+        );
+        const isCollapsedDone = allDone && !expandedCompletedUids.has(item.uid);
+
+        if (isCollapsedDone) {
+          return `
+            <button type="button" data-ex-uid="${item.uid}" onclick="toggleCompletedExpand('${item.uid}')" class="w-full text-left bg-emerald-50/60 hover:bg-emerald-50 rounded-2xl border border-emerald-200 px-3.5 py-2.5 flex items-center justify-between gap-2 transition">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-7 h-7 rounded-xl bg-emerald-500 text-white flex items-center justify-center shrink-0">
+                  <i data-lucide="check" class="w-4 h-4"></i>
+                </div>
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-slate-800 truncate">${idx + 1}. ${ex.name}</div>
+                  <div class="text-[11px] text-emerald-700 font-medium">${item.sets}×${ex.isIsometric ? item.reps : item.reps + ' reps'}${wVal ? ' · ' + wVal + ' kg' : ''}</div>
+                </div>
+              </div>
+              <span class="text-[11px] font-semibold text-emerald-700 shrink-0 flex items-center gap-0.5">
+                Editar <i data-lucide="chevron-down" class="w-3.5 h-3.5"></i>
+              </span>
+            </button>
+          `;
+        }
+
         const effectiveRest = getEffectiveRest(ex);
         const isBisetFirst = !!(bsMeta && bsMeta.order === 1);
         const timerRest = isBisetFirst ? 40 : effectiveRest;
         const timerLabel = isBisetFirst
           ? `Bi-set ${bsMeta.letter}1 → ${bsMeta.letter}2`
           : (bsMeta && bsMeta.order === 2 ? `Descanso após ${bsMeta.letter}2` : 'Descanso entre séries');
+        const safeTimerCtx = `${ex.name}${wVal ? ' (' + wVal + ' kg)' : ''}`.replace(/'/g, '’');
 
         const setButtons = Array.from({ length: item.sets }, (_, sIdx) => {
           const done = !!checks[sIdx];
           return `
-            <button onclick="toggleSet('${item.uid}', ${sIdx}, ${item.sets}, ${timerRest}, '${timerLabel}')" class="h-10 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1 active:scale-95 ${
+            <button onclick="toggleSet('${item.uid}', ${sIdx}, ${item.sets}, ${timerRest}, '${timerLabel}', '${safeTimerCtx}')" class="h-10 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1 active:scale-95 ${
               done
                 ? 'bg-brand-600 text-white border-brand-600 shadow-sm'
                 : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-brand-500'
@@ -1612,13 +1769,27 @@
             </button>
           `;
         }).join('');
+
+        const cardBorder = allDone
+          ? 'border-emerald-300 bg-emerald-50/20'
+          : isFocused
+          ? (bsMeta ? 'border-indigo-500 ring-2 ring-indigo-500/20 shadow-md bg-white' : 'border-brand-500 ring-2 ring-brand-500/20 shadow-md bg-white')
+          : 'border-slate-200 bg-white opacity-90';
+        const agoraBadge = isFocused
+          ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wide ${bsMeta ? 'bg-indigo-600 text-white' : 'bg-brand-600 text-white'}">Agora</span>`
+          : '';
+        const collapseBtn = allDone
+          ? `<button type="button" onclick="toggleCompletedExpand('${item.uid}')" class="w-9 h-9 rounded-xl bg-emerald-100 hover:bg-emerald-200 text-emerald-700 flex items-center justify-center transition" title="Recolher"><i data-lucide="chevron-up" class="w-4 h-4"></i></button>`
+          : '';
+
         return `
-          <div class="bg-white rounded-2xl border ${allDone ? 'border-emerald-300 bg-emerald-50/20' : 'border-slate-200'} ${bsMeta ? 'border-l-4 border-l-indigo-500' : ''} p-4 shadow-sm transition animate-in">
+          <div data-ex-uid="${item.uid}" class="rounded-2xl border ${cardBorder} ${bsMeta ? 'border-l-4 border-l-indigo-500' : ''} p-4 transition animate-in">
             <div class="flex items-start justify-between gap-2.5">
               <div class="flex items-start gap-2.5 min-w-0 flex-1">
                 ${renderExerciseThumb(ex, 'w-12 h-12 mt-0.5')}
                 <div class="min-w-0 flex-1">
                   <div class="flex flex-wrap items-center gap-1 mb-0.5">
+                    ${agoraBadge}
                     <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">${idx + 1}. ${ex.muscle}</span>
                     ${bsMeta ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-indigo-100 text-indigo-700">${bsMeta.label}</span>` : ''}
                     <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 text-slate-600">${ex.sub}</span>
@@ -1635,6 +1806,7 @@
                 <button onclick="openSwapModal('${workout.code}', '${item.uid}')" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-amber-50 text-slate-700 hover:text-amber-700 flex items-center justify-center transition" title="Trocar exercício">
                   <i data-lucide="repeat" class="w-4 h-4"></i>
                 </button>
+                ${collapseBtn}
                 <button onclick="confirmRemoveExercise('${workout.code}', '${item.uid}')" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center transition" title="Remover deste treino">
                   <i data-lucide="trash-2" class="w-4 h-4"></i>
                 </button>
@@ -1647,7 +1819,7 @@
                 <span class="text-[11px] font-semibold text-slate-500">Carga (kg)</span>
                 <input type="number" step="0.5" min="0" inputmode="decimal" placeholder="Ex: 20" value="${wVal}" onchange="setWeight('${ex.id}', this.value)" oninput="setWeight('${ex.id}', this.value)" class="w-20 text-right bg-transparent text-sm font-extrabold text-slate-900 focus:outline-none" />
               </label>
-              <button onclick="startTimer(${timerRest}, '${timerLabel}')" class="px-3 py-2.5 rounded-xl ${isBisetFirst ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'} text-xs font-semibold flex items-center gap-1 shrink-0" title="${isBisetFirst ? 'Transição rápida para ' + bsMeta.letter + '2' : 'Iniciar descanso'}">
+              <button onclick="startTimer(${timerRest}, '${timerLabel}', '${safeTimerCtx}')" class="px-3 py-2.5 rounded-xl ${isBisetFirst ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'} text-xs font-semibold flex items-center gap-1 shrink-0" title="${isBisetFirst ? 'Transição rápida para ' + bsMeta.letter + '2' : 'Iniciar descanso'}">
                 <i data-lucide="timer" class="w-3.5 h-3.5"></i>
                 <span>${isBisetFirst ? '40s → ' + bsMeta.letter + '2' : effectiveRest + 's'}</span>
               </button>
@@ -1785,15 +1957,43 @@
       return _origGetNext();
     };
 
-    function toggleSet(uid, sIdx, totalSets, restSec, label = 'Descanso entre séries') {
+    let lastInteractedUid = null;
+    let expandedCompletedUids = new Set();
+
+    function toggleCompletedExpand(uid) {
+      if (expandedCompletedUids.has(uid)) expandedCompletedUids.delete(uid);
+      else expandedCompletedUids.add(uid);
+      render();
+    }
+
+    function toggleSet(uid, sIdx, totalSets, restSec, label = 'Descanso entre séries', context = '') {
       if (!state.activeWorkoutChecks[uid]) {
         state.activeWorkoutChecks[uid] = Array(totalSets).fill(false);
       }
       const nextVal = !state.activeWorkoutChecks[uid][sIdx];
       state.activeWorkoutChecks[uid][sIdx] = nextVal;
+      lastInteractedUid = uid;
+      const justCompletedCard = nextVal && state.activeWorkoutChecks[uid].every(Boolean);
+      if (justCompletedCard) expandedCompletedUids.delete(uid);
       saveState();
-      if (nextVal) startTimer(restSec, label);
+      if (nextVal) startTimer(restSec, label, context);
       render();
+      if (justCompletedCard) {
+        setTimeout(() => {
+          const cards = Array.from(document.querySelectorAll('[data-ex-uid]'));
+          const curIdx = cards.findIndex(el => el.getAttribute('data-ex-uid') === uid);
+          const nextEl = curIdx >= 0
+            ? cards.slice(curIdx + 1).find(el => {
+                const nUid = el.getAttribute('data-ex-uid');
+                const ch = state.activeWorkoutChecks[nUid] || [];
+                return !ch.length || !ch.every(Boolean);
+              })
+            : null;
+          if (nextEl && typeof nextEl.scrollIntoView === 'function') {
+            nextEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }, 220);
+      }
     }
 
     function finishWorkout(code) {
@@ -3541,6 +3741,8 @@ Pedido do usuário: ${text}`;
       state.profile = profile;
       state.program = generateProgram(profile, excludedIds, recentIds, nextCycle);
       state.activeWorkoutChecks = {};
+      lastInteractedUid = null;
+      expandedCompletedUids = new Set();
       state.selectedWorkoutCode = state.program.workouts[0].code;
       state.chat.push({
         role: 'coach',
