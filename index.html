@@ -1841,12 +1841,263 @@
       render();
     }
 
+    let _locAnalyzingId = null;
+    let _locRecordingId = null;
+    let _locMediaRecorder = null;
+    let _locAudioChunks = [];
+
+    function requireGeminiKeyForLocations() {
+      const key = String(state.apiKey || '').trim();
+      if (!key) {
+        showToast('Configure sua chave Gemini na aba Coach → Chave para usar foto, vídeo ou voz.', 'warning');
+        return null;
+      }
+      return key;
+    }
+
+    function blobToBase64NoPrefix(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const res = String(reader.result || '');
+          const idx = res.indexOf(',');
+          resolve(idx >= 0 ? res.slice(idx + 1) : res);
+        };
+        reader.onerror = () => reject(new Error('Falha ao ler arquivo'));
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    function compressImageFileToPart(file, maxDim = 1024, quality = 0.78) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          try {
+            let { width, height } = img;
+            if (width > maxDim || height > maxDim) {
+              const scale = maxDim / Math.max(width, height);
+              width = Math.round(width * scale);
+              height = Math.round(height * scale);
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+            const dataUrl = canvas.toDataURL('image/jpeg', quality);
+            URL.revokeObjectURL(url);
+            resolve({ inlineData: { mimeType: 'image/jpeg', data: dataUrl.split(',')[1] } });
+          } catch (e) {
+            URL.revokeObjectURL(url);
+            reject(e);
+          }
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Imagem inválida')); };
+        img.src = url;
+      });
+    }
+
+    function extractVideoFramesToParts(file, frameCount = 5, maxDim = 960) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const video = document.createElement('video');
+        video.muted = true;
+        video.playsInline = true;
+        video.preload = 'metadata';
+        video.src = url;
+        video.onloadedmetadata = async () => {
+          try {
+            const dur = Math.max(0.5, video.duration || 1);
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            const parts = [];
+            for (let i = 0; i < frameCount; i++) {
+              const t = Math.min(dur - 0.1, (dur / (frameCount + 1)) * (i + 1));
+              await new Promise((resSeek) => {
+                video.onseeked = () => resSeek();
+                video.currentTime = Math.max(0, t);
+              });
+              let w = video.videoWidth || 640;
+              let h = video.videoHeight || 360;
+              if (w > maxDim || h > maxDim) {
+                const sc = maxDim / Math.max(w, h);
+                w = Math.round(w * sc);
+                h = Math.round(h * sc);
+              }
+              canvas.width = w;
+              canvas.height = h;
+              ctx.drawImage(video, 0, 0, w, h);
+              const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+              parts.push({ inlineData: { mimeType: 'image/jpeg', data: dataUrl.split(',')[1] } });
+            }
+            URL.revokeObjectURL(url);
+            resolve(parts);
+          } catch (e) {
+            URL.revokeObjectURL(url);
+            reject(e);
+          }
+        };
+        video.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Vídeo não suportado neste navegador')); };
+      });
+    }
+
+    async function analyzeLocationMediaWithGemini(locId, mediaParts, sourceLabel) {
+      const apiKey = requireGeminiKeyForLocations();
+      if (!apiKey) return;
+      const loc = getLocationById(locId);
+      if (!loc) return;
+
+      _locAnalyzingId = locId;
+      openLocationsModal();
+
+      const prompt = `Você é um especialista em equipamentos de academia analisando ${sourceLabel} de um local de treino.
+Identifique quais equipamentos estão disponíveis usando SOMENTE as tags desta lista fechada:
+- peso_corporal (espaço livre, colchonete, peso corporal, elástico)
+- halteres (halteres, kettlebell)
+- banco (banco reto, inclinado, declinado, step ou banco romano)
+- barra (barra reta, barra W, anilhas, rack ou barra T)
+- polia (polia, cabo, crossover, puxador)
+- barra_fixa (barra fixa ou paralelas livres)
+- smith (máquina smith)
+- maquinas (leg press, hack, cadeira extensora, flexora, abdutora, adutora, peck deck, graviton, máquinas guiadas)
+
+Responda APENAS um JSON válido neste formato exato:
+{"tags":["peso_corporal","halteres"],"note":"Resumo curto em português do que identificou (ex.: halteres aparentam ir até ~20 kg)"}`;
+
+      const models = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
+      const parts = [{ text: prompt }, ...mediaParts];
+      let parsed = null;
+      const errs = [];
+
+      for (const model of models) {
+        try {
+          const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts }],
+              generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
+            })
+          });
+          if (!resp.ok) {
+            errs.push(`${model}: HTTP ${resp.status}`);
+            continue;
+          }
+          const data = await resp.json();
+          const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          const jsonMatch = raw.match(/\{[\s\S]*\}/);
+          if (!jsonMatch) {
+            errs.push(`${model}: JSON inválido`);
+            continue;
+          }
+          parsed = JSON.parse(jsonMatch[0]);
+          break;
+        } catch (err) {
+          errs.push(`${model}: ${err?.message || 'erro'}`);
+        }
+      }
+
+      _locAnalyzingId = null;
+      if (!parsed || !Array.isArray(parsed.tags)) {
+        showToast(`Não foi possível analisar ${sourceLabel}. ${errs[0] || ''}`, 'error');
+        openLocationsModal();
+        return;
+      }
+
+      const validTags = parsed.tags.filter(t => ALL_EQUIP_TAGS.includes(t));
+      loc.tags = validTags.length ? Array.from(new Set(validTags)) : ['peso_corporal'];
+      loc.aiNote = String(parsed.note || '').trim();
+      saveState();
+      showToast(`${loc.name}: ${loc.tags.length} tags atualizadas via ${sourceLabel}! Revise abaixo.`, 'success');
+      openLocationsModal();
+    }
+
+    async function handleLocationPhotoInput(locId, inputEl) {
+      const files = Array.from(inputEl?.files || []).slice(0, 4);
+      if (!files.length) return;
+      inputEl.value = '';
+      if (!requireGeminiKeyForLocations()) return;
+      try {
+        const parts = await Promise.all(files.map(f => compressImageFileToPart(f)));
+        await analyzeLocationMediaWithGemini(locId, parts, `${files.length} ${files.length === 1 ? 'foto' : 'fotos'}`);
+      } catch (err) {
+        _locAnalyzingId = null;
+        showToast('Erro ao processar foto(s): ' + (err?.message || 'tente novamente'), 'error');
+        openLocationsModal();
+      }
+    }
+
+    async function handleLocationVideoInput(locId, inputEl) {
+      const file = inputEl?.files?.[0];
+      if (!file) return;
+      inputEl.value = '';
+      if (!requireGeminiKeyForLocations()) return;
+      try {
+        _locAnalyzingId = locId;
+        openLocationsModal();
+        const parts = await extractVideoFramesToParts(file, 5);
+        await analyzeLocationMediaWithGemini(locId, parts, 'vídeo (5 quadros)');
+      } catch (err) {
+        _locAnalyzingId = null;
+        showToast('Erro ao ler vídeo: ' + (err?.message || 'tente fotos'), 'error');
+        openLocationsModal();
+      }
+    }
+
+    async function toggleLocationVoiceRecording(locId) {
+      if (_locRecordingId === locId && _locMediaRecorder) {
+        try { _locMediaRecorder.stop(); } catch (_) {}
+        return;
+      }
+      if (!requireGeminiKeyForLocations()) return;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+        showToast('Seu navegador não suporta gravação de áudio direta.', 'warning');
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        _locAudioChunks = [];
+        const mr = new MediaRecorder(stream);
+        _locMediaRecorder = mr;
+        _locRecordingId = locId;
+        mr.ondataavailable = (e) => { if (e.data && e.data.size > 0) _locAudioChunks.push(e.data); };
+        mr.onstop = async () => {
+          stream.getTracks().forEach(t => t.stop());
+          const mime = mr.mimeType || 'audio/webm';
+          const blob = new Blob(_locAudioChunks, { type: mime });
+          _locRecordingId = null;
+          _locMediaRecorder = null;
+          if (blob.size < 400) {
+            showToast('Áudio muito curto. Fale os equipamentos disponíveis.', 'warning');
+            openLocationsModal();
+            return;
+          }
+          try {
+            const b64 = await blobToBase64NoPrefix(blob);
+            await analyzeLocationMediaWithGemini(locId, [{ inlineData: { mimeType: mime.split(';')[0], data: b64 } }], 'áudio de voz');
+          } catch (err) {
+            _locAnalyzingId = null;
+            showToast('Erro ao enviar áudio: ' + (err?.message || 'tente novamente'), 'error');
+            openLocationsModal();
+          }
+        };
+        mr.start();
+        openLocationsModal();
+      } catch (err) {
+        _locRecordingId = null;
+        showToast('Permissão de microfone negada ou indisponível.', 'warning');
+      }
+    }
+
     function openLocationsModal() {
       const root = document.getElementById('modal-root');
       const primaryId = state.primaryLocationId;
       const cardsHtml = state.locations.map(loc => {
         const isPrimary = loc.id === primaryId;
         const availCount = countExercisesAtLocation(loc);
+        const isBusy = _locAnalyzingId === loc.id;
+        const isRec = _locRecordingId === loc.id;
         const tagButtons = EQUIPMENT_TAGS.map(t => {
           const active = (loc.tags || []).includes(t.id);
           return `
@@ -1875,31 +2126,53 @@
               </div>
             </div>
             <div class="flex flex-wrap gap-1.5">${tagButtons}</div>
+            <div class="grid grid-cols-3 gap-1.5 pt-0.5">
+              <label class="cursor-pointer py-1.5 px-2 rounded-xl bg-slate-100 hover:bg-indigo-50 border border-slate-200 text-[10px] font-bold text-slate-700 hover:text-indigo-700 flex items-center justify-center gap-1 transition">
+                <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+                <span>Fotos</span>
+                <input type="file" accept="image/*" multiple class="hidden" onchange="handleLocationPhotoInput('${loc.id}', this)" />
+              </label>
+              <label class="cursor-pointer py-1.5 px-2 rounded-xl bg-slate-100 hover:bg-indigo-50 border border-slate-200 text-[10px] font-bold text-slate-700 hover:text-indigo-700 flex items-center justify-center gap-1 transition">
+                <i data-lucide="video" class="w-3.5 h-3.5"></i>
+                <span>Vídeo</span>
+                <input type="file" accept="video/*" class="hidden" onchange="handleLocationVideoInput('${loc.id}', this)" />
+              </label>
+              <button type="button" onclick="toggleLocationVoiceRecording('${loc.id}')" class="py-1.5 px-2 rounded-xl border text-[10px] font-bold flex items-center justify-center gap-1 transition ${
+                isRec
+                  ? 'bg-rose-600 border-rose-600 text-white animate-pulse'
+                  : 'bg-slate-100 hover:bg-indigo-50 border-slate-200 text-slate-700 hover:text-indigo-700'
+              }">
+                <i data-lucide="${isRec ? 'square' : 'mic'}" class="w-3.5 h-3.5"></i>
+                <span>${isRec ? 'Parar' : 'Voz'}</span>
+              </button>
+            </div>
+            ${isBusy ? `<div class="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg px-2.5 py-1.5">Analisando com Gemini IA... aguarde um instante.</div>` : ''}
+            ${(!isBusy && loc.aiNote) ? `<div class="text-[10px] text-indigo-800 bg-indigo-50/70 border border-indigo-100 rounded-lg px-2.5 py-1.5 leading-snug"><strong>IA:</strong> ${escapeHtml(loc.aiNote)}</div>` : ''}
             <div class="text-[10px] font-semibold text-slate-500">${availCount} / ${EXERCISES.length} exercícios disponíveis neste local</div>
           </div>
         `;
       }).join('');
 
       root.innerHTML = `
-        <div class="fixed inset-0 z-[80] bg-slate-950/60 flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="if(event.target===this) closeLocationsModal()">
-          <div class="bg-slate-50 w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden animate-in">
-            <div class="px-4 py-3.5 bg-white border-b border-slate-200 flex items-center justify-between">
-              <div>
+        <div class="fixed inset-0 z-[80] bg-slate-950/60 flex items-center justify-center p-3" onclick="if(event.target===this) closeLocationsModal()">
+          <div class="bg-slate-50 w-full max-w-md rounded-3xl max-h-[82dvh] flex flex-col shadow-2xl overflow-hidden animate-in">
+            <div class="px-4 py-3.5 bg-white border-b border-slate-200 flex items-center justify-between shrink-0">
+              <div class="min-w-0 pr-2">
                 <h3 class="text-sm font-extrabold text-slate-900">Locais & Equipamentos</h3>
-                <p class="text-[11px] text-slate-500">Defina sua academia principal e alterne outras na aba Hoje.</p>
+                <p class="text-[11px] text-slate-500 leading-snug">Marque manualmente ou use Fotos, Vídeo ou Voz com IA.</p>
               </div>
-              <button type="button" onclick="closeLocationsModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600">
+              <button type="button" onclick="closeLocationsModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 shrink-0">
                 <i data-lucide="x" class="w-4 h-4"></i>
               </button>
             </div>
-            <div class="p-4 space-y-3 overflow-y-auto flex-1">
+            <div class="p-4 space-y-3 overflow-y-auto flex-1 min-h-0">
               ${cardsHtml}
               <button type="button" onclick="addNewLocation()" class="w-full py-2.5 rounded-xl bg-white border border-dashed border-slate-300 hover:border-brand-500 text-xs font-bold text-slate-600 hover:text-brand-700 flex items-center justify-center gap-1.5">
                 <i data-lucide="plus" class="w-4 h-4"></i>
                 <span>Adicionar novo local</span>
               </button>
             </div>
-            <div class="px-4 py-3 bg-white border-t border-slate-200">
+            <div class="px-4 py-3 bg-white border-t border-slate-200 shrink-0">
               <button type="button" onclick="closeLocationsModal()" class="w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold">Concluir</button>
             </div>
           </div>
@@ -1909,6 +2182,9 @@
     }
 
     function closeLocationsModal() {
+      if (_locMediaRecorder && _locRecordingId) {
+        try { _locMediaRecorder.stop(); } catch (_) {}
+      }
       const root = document.getElementById('modal-root');
       if (root) root.innerHTML = '';
       render();
