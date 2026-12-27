@@ -1967,6 +1967,11 @@
               <span>Adicionar exercício neste treino</span>
             </button>
 
+            ${checkedSets >= totalSets && totalSets > 0 ? `
+            <div class="mb-3 rounded-2xl bg-emerald-50 border border-emerald-200 p-3.5 text-center animate-in">
+              <div class="text-sm font-extrabold text-emerald-800">Treino 100% concluído! 💪</div>
+              <div class="text-[11px] text-emerald-700 mt-0.5">Mandou muito bem! Agora é salvar o treino e focar na recuperação.</div>
+            </div>` : ''}
             <button onclick="finishWorkout('${workout.code}')" class="w-full py-3.5 rounded-2xl bg-brand-600 hover:bg-brand-700 active:scale-[0.99] transition text-white font-bold text-sm shadow-md flex items-center justify-center gap-2">
               <i data-lucide="check-circle-2" class="w-5 h-5"></i>
               <span>Concluir Treino ${workout.code} e Salvar Evolução</span>
@@ -2004,6 +2009,25 @@
       render();
     }
 
+    const WORKOUT_DONE_QUOTES = [
+      'Treino concluído! Mandou muito bem hoje 💪',
+      'Missão cumprida! Agora é foco no descanso e recuperação 🔥',
+      'Última série paga! Evolução construída um treino de cada vez 🚀',
+      'Excelente treino! Consistência é o que traz resultado ⭐',
+    ];
+
+    function isWorkoutFullyChecked(uid) {
+      const base = (state.program && state.program.workouts)
+        ? state.program.workouts.find(w => getEffectiveWorkout(w).workout.items.some(it => it.uid === uid))
+        : null;
+      const w = base ? getEffectiveWorkout(base).workout : getEffectiveWorkout(getNextPendingWorkout()).workout;
+      if (!w || !w.items || !w.items.length) return false;
+      return w.items.every(it => {
+        const ch = state.activeWorkoutChecks[it.uid] || [];
+        return ch.length === it.sets && ch.every(Boolean);
+      });
+    }
+
     function toggleSet(uid, sIdx, totalSets, restSec, label = 'Descanso entre séries', context = '') {
       if (!state.activeWorkoutChecks[uid]) {
         state.activeWorkoutChecks[uid] = Array(totalSets).fill(false);
@@ -2012,11 +2036,26 @@
       state.activeWorkoutChecks[uid][sIdx] = nextVal;
       lastInteractedUid = uid;
       const justCompletedCard = nextVal && state.activeWorkoutChecks[uid].every(Boolean);
+      const justFinishedWorkout = nextVal && justCompletedCard && isWorkoutFullyChecked(uid);
       if (justCompletedCard) expandedCompletedUids.delete(uid);
       saveState();
-      if (nextVal) startTimer(restSec, label, context);
+      if (justFinishedWorkout) {
+        stopTimer();
+        try { if (navigator && typeof navigator.vibrate === 'function') navigator.vibrate([120, 60, 120, 60, 200]); } catch (_) {}
+        const msg = WORKOUT_DONE_QUOTES[Math.floor(Math.random() * WORKOUT_DONE_QUOTES.length)];
+        showToast(msg, 'success');
+      } else if (nextVal) {
+        startTimer(restSec, label, context);
+      }
       render();
-      if (justCompletedCard) {
+      if (justFinishedWorkout) {
+        setTimeout(() => {
+          const finBtn = document.querySelector('button[onclick^="finishWorkout("]');
+          if (finBtn && typeof finBtn.scrollIntoView === 'function') {
+            finBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }, 220);
+      } else if (justCompletedCard) {
         setTimeout(() => {
           const cards = Array.from(document.querySelectorAll('[data-ex-uid]'));
           const curIdx = cards.findIndex(el => el.getAttribute('data-ex-uid') === uid);
@@ -2035,6 +2074,7 @@
     }
 
     function finishWorkout(code) {
+      stopTimer();
       const baseW = state.program.workouts.find(w => w.code === code);
       if (!baseW) return;
       const { workout } = getEffectiveWorkout(baseW);
