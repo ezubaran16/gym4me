@@ -941,7 +941,7 @@
       if (!pool.length) {
         pool = EXERCISES.filter(e => e.muscle === muscle && !excludedSet.has(e.id));
       }
-      if (!pool.length) return preferredIds[0];
+      if (!pool.length) return null;
 
       const isConservative = level === 'Iniciante' || goal === 'Saúde Articular';
       const prefRank = new Map(preferredIds.map((id, idx) => [id, idx]));
@@ -1768,6 +1768,7 @@
     function adaptWorkoutForLocation(baseWorkout, loc) {
       const origItems = baseWorkout.items || [];
       const lumbarCare = !!(state.program && state.program.profile && state.program.profile.lumbarCare);
+      const excludedSet = new Set((state.excludedExercises || []).map(x => typeof x === 'string' ? x : x.id));
       const usedIds = new Set(origItems.map(it => it.exerciseId));
       const nextItems = [];
       let swapped = 0;
@@ -1781,7 +1782,7 @@
         const candidates = EXERCISES.filter(c =>
           c.muscle === ex.muscle &&
           !usedIds.has(c.id) &&
-          !(state.excludedExercises || []).includes(c.id) &&
+          !excludedSet.has(c.id) &&
           isExerciseAvailableAtLocation(c, loc)
         ).sort((a, b) => {
           const score = (c) => {
