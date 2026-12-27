@@ -68,16 +68,14 @@
   <div id="app" class="max-w-lg mx-auto min-h-screen bg-[#F4F6F8] relative flex flex-col">
     <!-- Sticky Header -->
     <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-4 py-3 flex items-center justify-between">
-      <div class="flex items-center gap-2.5">
-        <div class="w-9 h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-sm">
-          <i data-lucide="dumbbell" class="w-5 h-5"></i>
-        </div>
-        <div>
+      <div class="flex items-center gap-2.5 min-w-0 flex-1 pr-2">
+        <img src="./icon-192.png" alt="Gym4Me" class="w-9 h-9 rounded-xl shadow-sm object-cover shrink-0 bg-brand-600" />
+        <div class="min-w-0">
           <h1 class="text-base font-extrabold tracking-tight leading-none text-slate-900">Gym4Me</h1>
-          <p id="header-subtitle" class="text-[11px] font-medium text-slate-500 mt-0.5">Intermediário · Hipertrofia · 4x/sem</p>
+          <p id="header-subtitle" class="text-[11px] font-medium text-slate-500 mt-0.5 truncate">Intermediário · Hipertrofia · 4x/sem</p>
         </div>
       </div>
-      <div class="flex items-center gap-1.5">
+      <div class="flex items-center gap-1.5 shrink-0">
         <button id="btn-timer-pill" onclick="toggleTimerDrawer()" class="hidden px-2.5 py-1.5 rounded-full bg-slate-900 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm">
           <i data-lucide="timer" class="w-3.5 h-3.5 text-brand-500"></i>
           <span id="timer-pill-text">01:30</span>
@@ -121,7 +119,7 @@
   </div>
 
   <!-- Toast Notification -->
-  <div id="toast-container" class="fixed top-16 left-1/2 -translate-x-1/2 z-[100] pointer-events-none flex flex-col items-center gap-2 w-[90%] max-w-sm"></div>
+  <div id="toast-container" class="fixed top-16 inset-x-0 mx-auto z-[100] pointer-events-none flex flex-col items-center gap-2 w-[90%] max-w-sm"></div>
 
   <!-- Rest Timer Bar -->
   <div id="timer-drawer" class="hidden fixed bottom-20 inset-x-0 mx-auto z-50 w-[94%] max-w-sm bg-slate-900 text-white rounded-2xl p-3 shadow-2xl border border-slate-700 flex items-center justify-between gap-2 animate-in">
@@ -130,7 +128,7 @@
         <i data-lucide="timer" class="w-5 h-5"></i>
       </div>
       <div class="min-w-0">
-        <div id="timer-label" class="text-[11px] text-slate-400 font-medium truncate">Descanso entre séries</div>
+        <div id="timer-label" class="text-[11px] text-slate-400 font-medium truncate">Descanso</div>
         <div id="timer-display" class="text-xl font-extrabold tabular-nums tracking-tight">01:30</div>
       </div>
     </div>
@@ -1538,7 +1536,7 @@
     }
 
     let timerEndTime = null;
-    let timerLabelCurrent = 'Descanso entre séries';
+    let timerLabelCurrent = 'Descanso';
     let timerContextCurrent = '';
     let _timerWakeLock = null;
     let _notifAskedThisSession = false;
@@ -1654,11 +1652,11 @@
       }
     });
 
-    function startTimer(seconds, label = 'Descanso entre séries', context = '') {
+    function startTimer(seconds, label = 'Descanso', context = '') {
       if (timerInterval) clearInterval(timerInterval);
       unlockTimerAudio();
       maybeRequestNotificationPermission();
-      timerLabelCurrent = label || 'Descanso entre séries';
+      timerLabelCurrent = label || 'Descanso';
       timerContextCurrent = context || '';
       timerEndTime = Date.now() + Math.max(5, seconds) * 1000;
       timerSeconds = Math.max(5, seconds);
@@ -2430,7 +2428,7 @@ Responda APENAS um JSON válido neste formato exato:
         const timerRest = isBisetFirst ? 40 : effectiveRest;
         const timerLabel = isBisetFirst
           ? `Bi-set ${bsMeta.letter}1 → ${bsMeta.letter}2`
-          : (bsMeta && bsMeta.order === 2 ? `Descanso após ${bsMeta.letter}2` : 'Descanso entre séries');
+          : (bsMeta && bsMeta.order === 2 ? `Descanso após ${bsMeta.letter}2` : 'Descanso');
         const safeTimerCtx = `${ex.name}${wVal ? ' (' + wVal + (ex.isIsometric ? 's' : ' kg') + ')' : ''}`.replace(/'/g, '’');
 
         const setButtons = Array.from({ length: item.sets }, (_, sIdx) => {
@@ -2720,7 +2718,7 @@ Responda APENAS um JSON válido neste formato exato:
       });
     }
 
-    function toggleSet(uid, sIdx, totalSets, restSec, label = 'Descanso entre séries', context = '') {
+    function toggleSet(uid, sIdx, totalSets, restSec, label = 'Descanso', context = '') {
       if (!state.activeWorkoutChecks[uid]) {
         state.activeWorkoutChecks[uid] = Array(totalSets).fill(false);
       }
@@ -4164,7 +4162,10 @@ Pedido do usuário: ${text}`;
               <div class="bg-white rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-2">
                 <div class="min-w-0">
                   <div class="text-xs font-bold text-slate-900 truncate">Treino ${h.code} — ${h.title}</div>
-                  <div class="text-[11px] text-slate-500 mt-0.5">${dateStr} · ${h.setsCompleted} séries</div>
+                  <div class="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
+                    <span>${dateStr}</span>
+                    ${h.locationName ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold">📍 ${escapeHtml(h.locationName)}</span>` : ''}
+                  </div>
                 </div>
                 <div class="text-right shrink-0">
                   <div class="text-xs font-extrabold text-brand-700">${h.setsCompleted} séries</div>
