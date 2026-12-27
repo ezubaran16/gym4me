@@ -2570,6 +2570,17 @@
           ${prop.rationale ? `<p class="text-[11px] text-slate-600 leading-snug">${escapeHtml(prop.rationale)}</p>` : ''}
           ${changesHtml ? `<ul class="space-y-1 bg-slate-50 rounded-xl p-2.5 border border-slate-100">${changesHtml}</ul>` : ''}
           ${warnHtml}
+          ${prop.expressVariant ? `
+            <button onclick="toggleCoachProposalMode()" class="w-full py-2 px-3 rounded-xl border text-[11px] font-bold transition flex items-center justify-center gap-1.5 ${
+              prop.mode === 'express'
+                ? 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-700'
+                : 'bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-700'
+            }">
+              ${prop.mode === 'express'
+                ? `↩ Manter todos os exercícios (~${prop.safeVariant.newMin} min)`
+                : `⚡ Versão expressa: bater ~${prop.expressVariant.newMin} min (cortar acessórios)`}
+            </button>
+          ` : ''}
           <div class="flex flex-wrap gap-1.5 pt-0.5">
             ${!prop.allWorkoutsMap ? `<button onclick="applyCoachProposal('today')" class="flex-1 min-w-[120px] py-2 px-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold">
               Aplicar só hoje
@@ -2587,6 +2598,111 @@
 
     function hasLumbarWarning(exId) {
       return LUMBAR_WARN_HIGH.has(exId) || LUMBAR_WARN_CAUTION.has(exId);
+    }
+
+    function toggleCoachProposalMode() {
+      const prop = state.pendingCoachProposal;
+      if (!prop || !prop.expressVariant || !prop.safeVariant) return;
+      const nextMode = prop.mode === 'express' ? 'safe' : 'express';
+      const v = nextMode === 'express' ? prop.expressVariant : prop.safeVariant;
+      prop.mode = nextMode;
+      prop.summary = v.summary;
+      prop.rationale = v.rationale;
+      prop.changes = v.changes;
+      prop.warnings = v.warnings;
+      prop.newMin = v.newMin;
+      prop.newUseBisets = v.newUseBisets;
+      prop.nextItems = v.nextItems;
+      saveState();
+      render();
+    }
+
+    function buildExpressCompression(workout, baseItems, target) {
+      const stimulusRank = { Composto: 6, Estabilizado: 5, Alongado: 4, Unilateral: 3, Metabólico: 2, Pico: 1 };
+      let kept = baseItems.map((it, idx) => ({ ...it, _origIdx: idx }));
+      const dropped = [];
+      let curMin = estimateWorkoutMinutes({ ...workout, items: kept }, true);
+
+      // Remove lowest-priority redundant/isolation exercises until reaching target (floor: 4 exercises)
+      while (curMin > target && kept.length > 4) {
+        const muscleCounts = {};
+        kept.forEach(it => {
+          const ex = EX_MAP[it.exerciseId];
+          const m = ex ? ex.muscle : 'Outro';
+          muscleCounts[m] = (muscleCounts[m] || 0) + 1;
+        });
+
+        let worstIdx = -1;
+        let worstScore = Infinity;
+        kept.forEach((it, idx) => {
+          const ex = EX_MAP[it.exerciseId];
+          if (!ex) return;
+          const isDupMuscle = (muscleCounts[ex.muscle] || 0) > 1;
+          // Prioritize keeping 1st/only compound per muscle; drop duplicate isolators first
+          let score = (stimulusRank[ex.stimulus] || 2) * 10;
+          if (!isDupMuscle) score += 35;
+          if (ex.stimulus === 'Composto') score += 25;
+          // Slight tie-breaker: prefer keeping earlier exercises in the workout
+          score -= it._origIdx * 0.2;
+          if (score < worstScore) {
+            worstScore = score;
+            worstIdx = idx;
+          }
+        });
+
+        if (worstIdx < 0) break;
+        const [removed] = kept.splice(worstIdx, 1);
+        dropped.push(removed);
+        curMin = estimateWorkoutMinutes({ ...workout, items: kept }, true);
+      }
+
+      // If still slightly above target, trim kept items down to 2 sets (compounds 3 -> 2 last)
+      if (curMin > target) {
+        for (const it of kept) {
+          const ex = EX_MAP[it.exerciseId];
+          if (curMin <= target) break;
+          if (ex && ex.stimulus !== 'Composto' && (it.sets || 0) > 2) {
+            it.sets = 2;
+            curMin = estimateWorkoutMinutes({ ...workout, items: kept }, true);
+          }
+        }
+      }
+      if (curMin > target) {
+        for (const it of kept) {
+          const ex = EX_MAP[it.exerciseId];
+          if (curMin <= target) break;
+          if (ex && ex.stimulus === 'Composto' && (it.sets || 0) > 2) {
+            it.sets = 2;
+            curMin = estimateWorkoutMinutes({ ...workout, items: kept }, true);
+          }
+        }
+      }
+
+      const nextItems = kept.map(({ _origIdx, ...rest }) => rest);
+      const changes = [];
+      const bsCount = computeBisetPairs({ ...workout, items: nextItems }).pairs.length;
+      if (bsCount) {
+        changes.push({ label: 'Bi-sets ativados', detail: `${bsCount} ${bsCount === 1 ? 'par' : 'pares'} nos exercícios mantidos` });
+      }
+      const keptNames = nextItems.map(it => EX_MAP[it.exerciseId]?.name).filter(Boolean);
+      changes.push({ label: `Mantidos (${nextItems.length})`, detail: keptNames.join(', ') });
+      if (dropped.length) {
+        const dropNames = dropped.map(it => EX_MAP[it.exerciseId]?.name).filter(Boolean);
+        changes.push({ label: `Pausados só hoje (${dropped.length})`, detail: dropNames.join(', ') });
+      }
+      const warnings = [];
+      if (curMin > target + 3) {
+        warnings.push(`Mesmo priorizando os ${nextItems.length} exercícios principais, o tempo estimado fica em ~${curMin} min (piso de 2 séries com descansos atuais).`);
+      }
+      return {
+        summary: `Versão expressa (~${curMin} min)`,
+        rationale: `Priorizei 1 exercício principal por grupo muscular (compostos/estabilizados) e pausei os isoladores redundantes. Recomendo aplicar só hoje.`,
+        changes,
+        warnings,
+        newMin: curMin,
+        newUseBisets: true,
+        nextItems
+      };
     }
 
     function applyCoachProposal(scope) {
@@ -2780,16 +2896,27 @@
           };
         }
 
-        return {
-          workoutCode: workout.code,
+        const safeVariant = {
           summary: `Versão rápida (~${curMin} min)`,
           rationale: `Mantive todos os exercícios do Treino ${workout.code} com piso seguro de 2 séries nos acessórios e 3 nos compostos.`,
           changes: changes.slice(0, 8),
           warnings,
-          origMin,
           newMin: curMin,
           newUseBisets: useBisets,
           nextItems: items
+        };
+        const expressVariant = (curMin > target + 3 && items.length > 4)
+          ? buildExpressCompression(workout, items, target)
+          : null;
+
+        return {
+          workoutCode: workout.code,
+          targetMin: target,
+          mode: 'safe',
+          safeVariant,
+          expressVariant: (expressVariant && expressVariant.newMin < curMin) ? expressVariant : null,
+          ...safeVariant,
+          origMin
         };
       }
 
@@ -3140,7 +3267,15 @@ Pedido do usuário: ${text}`;
         const proposal = buildCoachProposal(intent, baseWorkout);
         if (proposal) {
           state.pendingCoachProposal = proposal;
-          const intro = intent.reply || `Montei uma prévia segura para o Treino ${proposal.workoutCode} usando as travas do Gym4Me. Revise abaixo e escolha aplicar só hoje ou no programa:`;
+          let intro = intent.reply || `Montei uma prévia segura para o Treino ${proposal.workoutCode} usando as travas do Gym4Me. Revise abaixo e escolha aplicar só hoje ou no programa:`;
+          if (intent.action === 'compress_time' && proposal.targetMin) {
+            if (proposal.newMin > proposal.targetMin + 3) {
+              intro = `Não dá para chegar em ${proposal.targetMin} min mantendo todos os ${proposal.nextItems.length} exercícios do Treino ${proposal.workoutCode}. O mínimo seguro com a ficha completa é ~${proposal.newMin} min.` +
+                (proposal.expressVariant ? ` Se quiser chegar mais perto de ${proposal.targetMin} min só hoje, toque no botão "Versão expressa" na prévia abaixo.` : '');
+            } else {
+              intro = `Ajustei o Treino ${proposal.workoutCode} para ~${proposal.newMin} min (dentro da sua meta de ${proposal.targetMin} min). Revise a prévia abaixo e escolha como aplicar:`;
+            }
+          }
           state.chat.push({ role: 'coach', text: intro + (apiFailed ? `\n(Gemini falhou: ${apiErrMsg} — usei o motor local.)` : '') });
           saveState(); render(); scrollChatBottom(); return;
         }
