@@ -1263,6 +1263,181 @@
       state.primaryLocationId = state.locations[0].id;
     }
     if (typeof state.coachKeyDrawerOpen !== 'boolean') state.coachKeyDrawerOpen = false;
+    if (!state.exerciseFeedback || typeof state.exerciseFeedback !== 'object') state.exerciseFeedback = {};
+    if (!Array.isArray(state.coachMemory)) state.coachMemory = [];
+    if (!state.dailyCheck || typeof state.dailyCheck !== 'object') state.dailyCheck = null;
+    if (!state.lastSwapUndo || typeof state.lastSwapUndo !== 'object') state.lastSwapUndo = null;
+    if (!state.pendingMemoryProposal || typeof state.pendingMemoryProposal !== 'object') state.pendingMemoryProposal = null;
+
+    function getTodayDateKey() {
+      const d = new Date();
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+
+    function getTodayCheckStatus() {
+      if (!state.dailyCheck || state.dailyCheck.date !== getTodayDateKey()) return null;
+      return state.dailyCheck.status || null;
+    }
+
+    function setDailyCheck(status) {
+      if (!['ready', 'adjust', 'pain'].includes(status)) return;
+      if (getTodayCheckStatus() === status) {
+        state.dailyCheck = null;
+      } else {
+        state.dailyCheck = { date: getTodayDateKey(), status };
+      }
+      saveState();
+      render();
+      const labels = { ready: 'Check-in: pronto para treinar', adjust: 'Check-in: dia de ajustar o ritmo', pain: 'Check-in: sinal de dor registrado' };
+      if (state.dailyCheck) showToast(labels[status] || 'Check-in salvo', status === 'pain' ? 'warning' : 'info');
+    }
+
+    function getLastRecordedLoad(exId) {
+      for (const h of (state.history || [])) {
+        const found = (h.exercises || []).find(e => (e.id === exId || e.exerciseId === exId) && Number(e.weight) > 0);
+        if (found) return Number(found.weight);
+      }
+      return null;
+    }
+
+    function copyLastLoad(exId) {
+      const ex = EX_MAP[exId];
+      if (!ex) return;
+      const last = getLastRecordedLoad(exId);
+      if (last === null || !Number.isFinite(last) || last <= 0) {
+        showToast('Sem registro anterior para copiar.', 'info');
+        return;
+      }
+      setWeight(exId, String(last));
+      render();
+      showToast(`Copiado: ${last}${ex.isIsometric ? 's' : ' kg'} (último treino)`, 'success');
+    }
+
+    function setExerciseFeedback(exId, status) {
+      if (!exId) return;
+      if (!state.exerciseFeedback) state.exerciseFeedback = {};
+      if (state.exerciseFeedback[exId]?.status === status) {
+        delete state.exerciseFeedback[exId];
+        saveState();
+        render();
+        showToast('Feedback removido.', 'info');
+        return;
+      }
+      state.exerciseFeedback[exId] = { status, date: new Date().toISOString() };
+      saveState();
+      render();
+      showToast(status === 'tolerated' ? 'Marcado como bem tolerado.' : 'Marcado para evitar/observar.', status === 'tolerated' ? 'success' : 'warning');
+    }
+
+    function feedbackBadgeHtml(exId) {
+      const fb = state.exerciseFeedback && state.exerciseFeedback[exId];
+      if (!fb) return '';
+      if (fb.status === 'tolerated') {
+        return `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">✓ Tolerado</span>`;
+      }
+      if (fb.status === 'avoided') {
+        return `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">! Evitar</span>`;
+      }
+      return '';
+    }
+
+    function undoLastSwap() {
+      const u = state.lastSwapUndo;
+      if (!u) return;
+      const w = (state.program?.workouts || []).find(x => x.code === u.workoutCode);
+      const item = w?.items?.find(i => i.uid === u.uid);
+      if (item) {
+        item.exerciseId = u.oldExId;
+        if (u.oldReps) item.reps = u.oldReps;
+        delete state.activeWorkoutChecks[u.uid];
+      }
+      if (u.addedToExcluded && u.oldExId) {
+        state.excludedExercises = (state.excludedExercises || []).filter(e => e.id !== u.oldExId);
+      }
+      state.lastSwapUndo = null;
+      saveState();
+      render();
+      const restored = EX_MAP[u.oldExId];
+      showToast(`Troca desfeita: voltou para ${restored ? restored.name : 'o exercício anterior'}.`, 'info');
+    }
+
+    function dismissSwapUndo() {
+      state.lastSwapUndo = null;
+      saveState();
+      render();
+    }
+
+    function confirmMemoryProposal() {
+      const p = state.pendingMemoryProposal;
+      if (!p) return;
+      if (!Array.isArray(state.coachMemory)) state.coachMemory = [];
+      const val = String(p.preference || '').trim().slice(0, 140);
+      if (!val) { state.pendingMemoryProposal = null; saveState(); render(); return; }
+      if (p.action === 'forget_preference') {
+        state.coachMemory = state.coachMemory.filter(m => m.toLowerCase() !== val.toLowerCase());
+        showToast('Preferência removida da memória do Coach.', 'info');
+      } else {
+        if (!state.coachMemory.some(m => m.toLowerCase() === val.toLowerCase())) {
+          if (state.coachMemory.length >= 15) state.coachMemory.shift();
+          state.coachMemory.push(val);
+        }
+        showToast('Preferência salva na memória do Coach!', 'success');
+      }
+      state.pendingMemoryProposal = null;
+      saveState();
+      render();
+    }
+
+    function dismissMemoryProposal() {
+      state.pendingMemoryProposal = null;
+      saveState();
+      render();
+    }
+
+    function removeCoachMemoryItem(idx) {
+      if (!Array.isArray(state.coachMemory)) return;
+      state.coachMemory.splice(idx, 1);
+      saveState();
+      render();
+      showToast('Preferência removida.', 'info');
+    }
+
+    function computeExerciseSignals(plateausList) {
+      const plateauIds = new Set((plateausList || []).map(p => p.exerciseId || p.id).filter(Boolean));
+      const historyAsc = [...(state.history || [])].reverse();
+      const seriesByEx = {};
+      for (const h of historyAsc) {
+        for (const e of (h.exercises || [])) {
+          const id = e.id || e.exerciseId;
+          const w = Number(e.weight);
+          if (!id || !Number.isFinite(w) || w <= 0) continue;
+          if (!seriesByEx[id]) seriesByEx[id] = [];
+          seriesByEx[id].push(w);
+        }
+      }
+      const progIds = new Set();
+      (state.program?.workouts || []).forEach(w => (w.items || []).forEach(it => progIds.add(it.exerciseId)));
+      const out = [];
+      for (const exId of progIds) {
+        const ex = EX_MAP[exId];
+        if (!ex) continue;
+        const vals = seriesByEx[exId] || [];
+        const fb = state.exerciseFeedback && state.exerciseFeedback[exId]?.status;
+        if (fb === 'avoided') {
+          out.push({ exId, name: ex.name, status: 'review', label: 'Rever antes de progredir', detail: 'Marcado para evitar/observar' });
+        } else if (plateauIds.has(exId)) {
+          out.push({ exId, name: ex.name, status: 'review', label: 'Rever antes de progredir', detail: 'Mesma carga nas últimas 3 sessões' });
+        } else if (vals.length < 2) {
+          out.push({ exId, name: ex.name, status: 'collect', label: 'Coletar mais dados', detail: `${vals.length} ${vals.length === 1 ? 'registro' : 'registros'} com carga` });
+        } else if (vals[vals.length - 1] > vals[vals.length - 2]) {
+          out.push({ exId, name: ex.name, status: 'maintain', label: 'Manter e acompanhar', detail: 'Houve subida recente — consolide reps' });
+        } else {
+          out.push({ exId, name: ex.name, status: 'evaluate', label: 'Avaliar progressão', detail: 'Tente +1–2 reps antes de subir carga' });
+        }
+      }
+      const rank = { review: 0, evaluate: 1, maintain: 2, collect: 3 };
+      return out.sort((a, b) => rank[a.status] - rank[b.status]);
+    }
     if (state.pendingCoachProposal === undefined) state.pendingCoachProposal = null;
     if (!Array.isArray(state.program.completedInCycle)) state.program.completedInCycle = [];
 
@@ -2470,7 +2645,7 @@ Responda APENAS um JSON válido neste formato exato:
                     <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">${idx + 1}. ${ex.muscle}</span>
                     ${bsMeta ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold ${bsTheme.badge}">${bsMeta.label}</span>` : ''}
                     <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 text-slate-600">${ex.sub}</span>
-                    ${stimulusBadge(ex.stimulus)}${lumbarBadge(ex.id)}
+                    ${stimulusBadge(ex.stimulus)}${lumbarBadge(ex.id)}${feedbackBadgeHtml(ex.id)}
                   </div>
                   <h3 class="text-sm font-bold text-slate-900 leading-snug">${ex.name}</h3>
                   <p class="text-[11px] text-slate-500 mt-0.5">${item.sets} séries × ${ex.isIsometric ? item.reps : item.reps + ' reps'} · ${item.rir}</p>
@@ -2496,6 +2671,7 @@ Responda APENAS um JSON válido neste formato exato:
                 <span class="text-[11px] font-semibold text-slate-500">${ex.isIsometric ? 'Tempo (seg)' : 'Carga (kg)'}</span>
                 <input type="number" step="${ex.isIsometric ? '1' : '0.5'}" min="0" inputmode="${ex.isIsometric ? 'numeric' : 'decimal'}" placeholder="${ex.isIsometric ? 'Ex: 45' : 'Ex: 20'}" value="${wVal}" onchange="setWeight('${ex.id}', this.value)" oninput="setWeight('${ex.id}', this.value)" class="w-20 text-right bg-transparent text-sm font-extrabold text-slate-900 focus:outline-none" />
               </label>
+              ${getLastRecordedLoad(ex.id) !== null ? `<button type="button" onclick="copyLastLoad('${ex.id}')" class="px-2.5 py-2.5 rounded-xl bg-slate-100 hover:bg-brand-50 text-slate-700 hover:text-brand-700 text-[11px] font-bold shrink-0" title="Copiar última marca (${getLastRecordedLoad(ex.id)}${ex.isIsometric ? 's' : ' kg'})">Última</button>` : ''}
               <button onclick="startTimer(${timerRest}, '${timerLabel}', '${safeTimerCtx}')" class="px-3 py-2.5 rounded-xl ${isBisetFirst && bsTheme ? bsTheme.timerBtn : 'bg-slate-100 hover:bg-slate-200 text-slate-700'} text-xs font-semibold flex items-center gap-1 shrink-0" title="${isBisetFirst ? 'Transição rápida para ' + bsMeta.letter + '2' : 'Iniciar descanso'}">
                 <i data-lucide="timer" class="w-3.5 h-3.5"></i>
                 <span>${isBisetFirst ? '40s → ' + bsMeta.letter + '2' : effectiveRest + 's'}</span>
@@ -2512,9 +2688,14 @@ Responda APENAS um JSON válido neste formato exato:
                 <i data-lucide="info" class="w-3.5 h-3.5"></i>
                 <span>Dica de execução & fisioterapia</span>
               </summary>
-              <div class="mt-2 p-2.5 rounded-xl bg-slate-50 text-[11px] text-slate-600 leading-relaxed space-y-1 border border-slate-100">
+              <div class="mt-2 p-2.5 rounded-xl bg-slate-50 text-[11px] text-slate-600 leading-relaxed space-y-1.5 border border-slate-100">
                 <p><strong class="text-slate-800">Execução:</strong> ${ex.cues}</p>
                 <p><strong class="text-emerald-700">Proteção articular:</strong> ${ex.physio}</p>
+                <div class="pt-1.5 flex items-center gap-1.5 border-t border-slate-200/70">
+                  <span class="text-[10px] font-semibold text-slate-400 mr-auto">Tolerância:</span>
+                  <button type="button" onclick="setExerciseFeedback('${ex.id}', 'tolerated')" class="px-2 py-1 rounded-lg text-[10px] font-bold border transition ${state.exerciseFeedback?.[ex.id]?.status === 'tolerated' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'}">Bem tolerado</button>
+                  <button type="button" onclick="setExerciseFeedback('${ex.id}', 'avoided')" class="px-2 py-1 rounded-lg text-[10px] font-bold border transition ${state.exerciseFeedback?.[ex.id]?.status === 'avoided' ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50'}">Evitar</button>
+                </div>
               </div>
             </details>
           </div>
@@ -2588,9 +2769,35 @@ Responda APENAS um JSON válido neste formato exato:
         </div>
       ` : '';
 
+      const swapUndoBanner = state.lastSwapUndo ? `
+        <div class="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+          <div class="text-[11px] text-amber-900 leading-snug truncate">
+            Trocou <strong>${escapeHtml(EX_MAP[state.lastSwapUndo.oldExId]?.name || 'exercício')}</strong>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="undoLastSwap()" class="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[10px] font-bold">Desfazer</button>
+            <button type="button" onclick="dismissSwapUndo()" class="px-1.5 py-1 text-[10px] font-bold text-amber-700">×</button>
+          </div>
+        </div>
+      ` : '';
+
+      const todayCheck = getTodayCheckStatus();
+      const dailyCheckBar = `
+        <div class="bg-white rounded-2xl border border-slate-200 p-2.5 shadow-sm flex items-center justify-between gap-2">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 pl-1 shrink-0">Hoje</span>
+          <div class="flex items-center gap-1.5 flex-1 justify-end">
+            <button type="button" onclick="setDailyCheck('ready')" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition ${todayCheck === 'ready' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-emerald-300'}">Pronto</button>
+            <button type="button" onclick="setDailyCheck('adjust')" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition ${todayCheck === 'adjust' ? 'bg-amber-500 text-white border-amber-500' : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-amber-300'}">Ajustar</button>
+            <button type="button" onclick="setDailyCheck('pain')" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition ${todayCheck === 'pain' ? 'bg-rose-600 text-white border-rose-600' : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-rose-300'}">Com dor</button>
+          </div>
+        </div>
+      `;
+
       return `
         <div class="space-y-3.5">
+          ${swapUndoBanner}
           ${sessionOverrideBanner}
+          ${dailyCheckBar}
           ${mesoBanner}
           ${lumbarDisclaimerBanner()}
           ${longHint}
@@ -3760,7 +3967,32 @@ Responda APENAS um JSON válido neste formato exato:
         </div>
       ` : '';
 
-      const proposalCard = state.pendingCoachProposal ? renderCoachProposalCard(state.pendingCoachProposal) : '';
+      const memoryPills = (state.coachMemory && state.coachMemory.length) ? `
+        <div class="bg-slate-50 rounded-2xl border border-slate-200 px-3 py-2">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Memórias ativas do Coach (${state.coachMemory.length})</div>
+          <div class="flex flex-wrap gap-1.5">
+            ${state.coachMemory.map((m, i) => `
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[10px] font-semibold text-slate-700">
+                <span>${escapeHtml(m)}</span>
+                <button type="button" onclick="removeCoachMemoryItem(${i})" class="text-slate-400 hover:text-rose-600 font-bold leading-none" title="Remover">×</button>
+              </span>
+            `).join('')}
+          </div>
+        </div>
+      ` : '';
+
+      const memoryProposalCard = state.pendingMemoryProposal ? `
+        <div class="bg-indigo-50 border border-indigo-200 rounded-2xl p-3 space-y-2 animate-in">
+          <div class="text-[11px] font-bold text-indigo-900">${state.pendingMemoryProposal.action === 'forget_preference' ? 'Esquecer preferência?' : 'Salvar preferência na memória do Coach?'}</div>
+          <div class="text-xs text-indigo-800 bg-white rounded-xl px-2.5 py-1.5 border border-indigo-100">"${escapeHtml(state.pendingMemoryProposal.preference || '')}"</div>
+          <div class="flex gap-2">
+            <button type="button" onclick="confirmMemoryProposal()" class="flex-1 py-1.5 rounded-xl bg-indigo-600 text-white text-[11px] font-bold">${state.pendingMemoryProposal.action === 'forget_preference' ? 'Esquecer' : 'Salvar memória'}</button>
+            <button type="button" onclick="dismissMemoryProposal()" class="px-3 py-1.5 rounded-xl bg-white border border-indigo-200 text-indigo-700 text-[11px] font-bold">Descartar</button>
+          </div>
+        </div>
+      ` : '';
+
+      const proposalCard = (state.pendingCoachProposal ? renderCoachProposalCard(state.pendingCoachProposal) : '') + memoryProposalCard;
 
       return `
         <div class="flex flex-col gap-3">
@@ -3783,6 +4015,7 @@ Responda APENAS um JSON válido neste formato exato:
           </div>
 
           ${drawer}
+          ${memoryPills}
 
           <!-- Quick Prompts -->
           <div class="flex items-center gap-1.5 overflow-x-auto hide-scrollbar pb-0.5">
@@ -3851,12 +4084,17 @@ Responda APENAS um JSON válido neste formato exato:
         const ex = EX_MAP[it.exerciseId];
         return ex ? `${ex.id}:${ex.name}(${ex.muscle},${it.sets}x${it.reps}${hasLumbarWarning(ex.id) ? ',aviso_lombar' : ''})` : '';
       }).filter(Boolean).join('; ');
-      const contextSummary = `Treino ativo ${activeWorkout.code} (${activeWorkout.title}), tempo estimado ~${estimateWorkoutMinutes(activeWorkout, !!state.bisetMode)} min. Itens: ${exList}. Perfil: ${state.program.profile.level}, ${state.program.profile.goal}, ${state.program.profile.days}x/sem, alerta lombar: ${state.program.profile?.lumbarCare ? 'sim' : 'não'}.`;
+      const checkMap = { ready: 'pronto', adjust: 'ajustar ritmo', pain: 'com dor hoje' };
+      const checkLabel = getTodayCheckStatus() ? checkMap[getTodayCheckStatus()] : 'não informado';
+      const memText = (state.coachMemory && state.coachMemory.length) ? state.coachMemory.join(' | ') : 'nenhuma';
+      const fbItems = Object.entries(state.exerciseFeedback || {}).slice(0, 12).map(([id, v]) => `${EX_MAP[id]?.name || id}:${v.status}`).join(', ');
+      const contextSummary = `Treino ativo ${activeWorkout.code} (${activeWorkout.title}), tempo estimado ~${estimateWorkoutMinutes(activeWorkout, !!state.bisetMode)} min. Check-in de hoje: ${checkLabel}. Itens: ${exList}. Perfil: ${state.program.profile.level}, ${state.program.profile.goal}, ${state.program.profile.days}x/sem, alerta lombar: ${state.program.profile?.lumbarCare ? 'sim' : 'não'}. Preferências salvas: ${memText}. Feedback de tolerância: ${fbItems || 'nenhum'}.`;
 
       const systemPrompt = `Você é o Coach IA do Gym4Me. Você NUNCA monta treino livre fora do app — você apenas traduz o pedido do usuário em JSON estruturado para o motor determinístico do app executar com segurança.
 Responda APENAS um objeto JSON válido com este formato:
 {
-  "action": "compress_time" | "swap_exercise" | "replace_lumbar" | "chat",
+  "action": "compress_time" | "swap_exercise" | "replace_lumbar" | "remember_preference" | "forget_preference" | "chat",
+  "preference": string ou null,
   "scope": "today" | "program",
   "target_minutes": number ou null,
   "swap_from_name": string ou null,
@@ -3868,6 +4106,7 @@ Regras:
 - Se o usuário tem pouco tempo (ex.: 30 min, 40 min, dia corrido), use action="compress_time" e preencha target_minutes.
 - Se o usuário quer excluir, tirar ou substituir exercícios com aviso/alerta lombar, use action="replace_lumbar" (scope="program" se pedir "todos" ou no programa inteiro, senão "today").
 - Se uma máquina está ocupada, quebrada ou há desconforto em um exercício/articulação específica, use action="swap_exercise" e indique swap_from_name e reason.
+- Se o usuário pedir explicitamente para lembrar ou esquecer uma preferência curta de treino (ex.: "lembra que prefiro halteres"), use action="remember_preference" ou "forget_preference" e preencha preference.
 - Caso contrário, use action="chat" e responda em reply.
 Contexto: ${contextSummary}
 Pedido do usuário: ${text}`;
@@ -3954,6 +4193,15 @@ Pedido do usuário: ${text}`;
         }
       }
       if (!intent) intent = detectLocalCoachIntent(text);
+
+      if (intent.action === 'remember_preference' || intent.action === 'forget_preference') {
+        const pref = String(intent.preference || '').trim();
+        if (pref) {
+          state.pendingMemoryProposal = { action: intent.action, preference: pref };
+          state.chat.push({ role: 'coach', text: intent.reply || (intent.action === 'forget_preference' ? 'Confirma remover essa preferência da memória?' : 'Quer salvar essa preferência para os próximos treinos?') });
+          saveState(); render(); scrollChatBottom(); return;
+        }
+      }
 
       // Try deterministic proposal if actionable intent detected
       if (intent.action === 'compress_time' || intent.action === 'swap_exercise' || intent.action === 'replace_lumbar') {
@@ -4346,6 +4594,36 @@ Pedido do usuário: ${text}`;
           </div>
 
           ${plateauHtml}
+          ${(() => {
+            const sigs = computeExerciseSignals(plateaus);
+            if (!sigs.length || !totalWorkouts) return '';
+            const shown = sigs.filter(s => s.status !== 'collect').slice(0, 8);
+            const collectCount = sigs.filter(s => s.status === 'collect').length;
+            if (!shown.length && !collectCount) return '';
+            const badgeCls = {
+              evaluate: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+              maintain: 'bg-sky-50 text-sky-700 border-sky-200',
+              review: 'bg-amber-50 text-amber-800 border-amber-200',
+              collect: 'bg-slate-100 text-slate-500 border-slate-200'
+            };
+            return `
+              <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Sinais de Progressão</h3>
+                <div class="space-y-1.5">
+                  ${shown.map(s => `
+                    <div class="flex items-center justify-between gap-2 text-xs py-1 border-b border-slate-100 last:border-b-0">
+                      <div class="min-w-0">
+                        <div class="font-bold text-slate-800 truncate">${escapeHtml(s.name)}</div>
+                        <div class="text-[10px] text-slate-500">${escapeHtml(s.detail)}</div>
+                      </div>
+                      <span class="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeCls[s.status]}">${escapeHtml(s.label)}</span>
+                    </div>
+                  `).join('')}
+                </div>
+                ${collectCount ? `<p class="text-[10px] text-slate-400 mt-2">+${collectCount} exercício(s) ainda aguardando mais registros para gerar sinal.</p>` : ''}
+              </div>
+            `;
+          })()}
           ${pctBoardHtml}
           ${exerciseSelectHtml}
 
@@ -4920,6 +5198,7 @@ Pedido do usuário: ${text}`;
       const oldEx = EX_MAP[item.exerciseId];
       const newEx = EX_MAP[newExId];
 
+      let addedToExcluded = false;
       if (reason === 'lesao' && oldEx) {
         if (!state.excludedExercises.some(e => e.id === oldEx.id)) {
           state.excludedExercises.push({
@@ -4928,9 +5207,19 @@ Pedido do usuário: ${text}`;
             reason: 'Dor, lesão ou não adaptação',
             date: new Date().toISOString()
           });
+          addedToExcluded = true;
         }
       }
 
+      state.lastSwapUndo = {
+        workoutCode,
+        uid,
+        oldExId: item.exerciseId,
+        oldReps: item.reps,
+        newExId,
+        addedToExcluded,
+        ts: Date.now()
+      };
       item.exerciseId = newExId;
       item.reps = getRepsScheme(state.program.profile.goal, newEx.stimulus, newEx);
       delete state.activeWorkoutChecks[uid];
