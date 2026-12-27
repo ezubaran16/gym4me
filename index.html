@@ -1753,7 +1753,65 @@
         ? bisetInfo.metaByUid[activeFocusUid].letter
         : null;
 
-      const cards = orderedItems.map((item, idx) => {
+      const BISET_THEMES = {
+        A: {
+          wrap: 'bg-indigo-50/50 border-indigo-200',
+          wrapActive: 'bg-indigo-50/80 border-indigo-400 shadow-sm',
+          headerText: 'text-indigo-800',
+          dot: 'bg-indigo-600',
+          badge: 'bg-indigo-100 text-indigo-700',
+          agora: 'bg-indigo-600 text-white',
+          cardFocus: 'border-indigo-500 ring-2 ring-indigo-500/20 shadow-md bg-white',
+          leftBar: 'border-l-4 border-l-indigo-500',
+          timerBtn: 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
+        },
+        B: {
+          wrap: 'bg-amber-50/50 border-amber-200',
+          wrapActive: 'bg-amber-50/80 border-amber-400 shadow-sm',
+          headerText: 'text-amber-800',
+          dot: 'bg-amber-500',
+          badge: 'bg-amber-100 text-amber-800',
+          agora: 'bg-amber-500 text-white',
+          cardFocus: 'border-amber-500 ring-2 ring-amber-500/20 shadow-md bg-white',
+          leftBar: 'border-l-4 border-l-amber-500',
+          timerBtn: 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200'
+        },
+        C: {
+          wrap: 'bg-sky-50/50 border-sky-200',
+          wrapActive: 'bg-sky-50/80 border-sky-400 shadow-sm',
+          headerText: 'text-sky-800',
+          dot: 'bg-sky-600',
+          badge: 'bg-sky-100 text-sky-800',
+          agora: 'bg-sky-600 text-white',
+          cardFocus: 'border-sky-500 ring-2 ring-sky-500/20 shadow-md bg-white',
+          leftBar: 'border-l-4 border-l-sky-500',
+          timerBtn: 'bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200'
+        },
+        D: {
+          wrap: 'bg-rose-50/50 border-rose-200',
+          wrapActive: 'bg-rose-50/80 border-rose-400 shadow-sm',
+          headerText: 'text-rose-800',
+          dot: 'bg-rose-600',
+          badge: 'bg-rose-100 text-rose-800',
+          agora: 'bg-rose-600 text-white',
+          cardFocus: 'border-rose-500 ring-2 ring-rose-500/20 shadow-md bg-white',
+          leftBar: 'border-l-4 border-l-rose-500',
+          timerBtn: 'bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200'
+        },
+        E: {
+          wrap: 'bg-violet-50/50 border-violet-200',
+          wrapActive: 'bg-violet-50/80 border-violet-400 shadow-sm',
+          headerText: 'text-violet-800',
+          dot: 'bg-violet-600',
+          badge: 'bg-violet-100 text-violet-800',
+          agora: 'bg-violet-600 text-white',
+          cardFocus: 'border-violet-500 ring-2 ring-violet-500/20 shadow-md bg-white',
+          leftBar: 'border-l-4 border-l-violet-500',
+          timerBtn: 'bg-violet-50 hover:bg-violet-100 text-violet-800 border border-violet-200'
+        }
+      };
+
+      const renderHojeCardHtml = (item, idx) => {
         const ex = EX_MAP[item.exerciseId];
         if (!ex) return '';
         const checks = state.activeWorkoutChecks[item.uid] || Array(item.sets).fill(false);
@@ -1808,20 +1866,21 @@
           `;
         }).join('');
 
+        const bsTheme = bsMeta ? (BISET_THEMES[bsMeta.letter] || BISET_THEMES.A) : null;
         const cardBorder = allDone
           ? 'border-emerald-300 bg-emerald-50/20'
           : isFocused
-          ? (bsMeta ? 'border-indigo-500 ring-2 ring-indigo-500/20 shadow-md bg-white' : 'border-brand-500 ring-2 ring-brand-500/20 shadow-md bg-white')
+          ? (bsTheme ? bsTheme.cardFocus : 'border-brand-500 ring-2 ring-brand-500/20 shadow-md bg-white')
           : 'border-slate-200 bg-white opacity-90';
         const agoraBadge = isFocused
-          ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wide ${bsMeta ? 'bg-indigo-600 text-white' : 'bg-brand-600 text-white'}">Agora</span>`
+          ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wide ${bsTheme ? bsTheme.agora : 'bg-brand-600 text-white'}">Agora</span>`
           : '';
         const collapseBtn = allDone
           ? `<button type="button" onclick="toggleCompletedExpand('${item.uid}')" class="w-9 h-9 rounded-xl bg-emerald-100 hover:bg-emerald-200 text-emerald-700 flex items-center justify-center transition" title="Recolher"><i data-lucide="chevron-up" class="w-4 h-4"></i></button>`
           : '';
 
         return `
-          <div data-ex-uid="${item.uid}" class="rounded-2xl border ${cardBorder} ${bsMeta ? 'border-l-4 border-l-indigo-500' : ''} p-4 transition animate-in">
+          <div data-ex-uid="${item.uid}" class="rounded-2xl border ${cardBorder} ${bsTheme ? bsTheme.leftBar : ''} p-4 transition animate-in">
             <div class="flex items-start justify-between gap-2.5">
               <div class="flex items-start gap-2.5 min-w-0 flex-1">
                 ${renderExerciseThumb(ex, 'w-12 h-12 mt-0.5')}
@@ -1829,7 +1888,7 @@
                   <div class="flex flex-wrap items-center gap-1 mb-0.5">
                     ${agoraBadge}
                     <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">${idx + 1}. ${ex.muscle}</span>
-                    ${bsMeta ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-indigo-100 text-indigo-700">${bsMeta.label}</span>` : ''}
+                    ${bsMeta ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold ${bsTheme.badge}">${bsMeta.label}</span>` : ''}
                     <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 text-slate-600">${ex.sub}</span>
                     ${stimulusBadge(ex.stimulus)}${lumbarBadge(ex.id)}
                   </div>
@@ -1857,7 +1916,7 @@
                 <span class="text-[11px] font-semibold text-slate-500">${ex.isIsometric ? 'Tempo (seg)' : 'Carga (kg)'}</span>
                 <input type="number" step="${ex.isIsometric ? '1' : '0.5'}" min="0" inputmode="${ex.isIsometric ? 'numeric' : 'decimal'}" placeholder="${ex.isIsometric ? 'Ex: 45' : 'Ex: 20'}" value="${wVal}" onchange="setWeight('${ex.id}', this.value)" oninput="setWeight('${ex.id}', this.value)" class="w-20 text-right bg-transparent text-sm font-extrabold text-slate-900 focus:outline-none" />
               </label>
-              <button onclick="startTimer(${timerRest}, '${timerLabel}', '${safeTimerCtx}')" class="px-3 py-2.5 rounded-xl ${isBisetFirst ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'} text-xs font-semibold flex items-center gap-1 shrink-0" title="${isBisetFirst ? 'Transição rápida para ' + bsMeta.letter + '2' : 'Iniciar descanso'}">
+              <button onclick="startTimer(${timerRest}, '${timerLabel}', '${safeTimerCtx}')" class="px-3 py-2.5 rounded-xl ${isBisetFirst && bsTheme ? bsTheme.timerBtn : 'bg-slate-100 hover:bg-slate-200 text-slate-700'} text-xs font-semibold flex items-center gap-1 shrink-0" title="${isBisetFirst ? 'Transição rápida para ' + bsMeta.letter + '2' : 'Iniciar descanso'}">
                 <i data-lucide="timer" class="w-3.5 h-3.5"></i>
                 <span>${isBisetFirst ? '40s → ' + bsMeta.letter + '2' : effectiveRest + 's'}</span>
               </button>
@@ -1880,7 +1939,46 @@
             </details>
           </div>
         `;
-      }).join('');
+      };
+
+      const cardChunks = [];
+      let ci = 0;
+      while (ci < orderedItems.length) {
+        const it = orderedItems[ci];
+        const m = bisetOn ? bisetInfo.metaByUid[it.uid] : null;
+        if (m && m.order === 1 && ci + 1 < orderedItems.length) {
+          const it2 = orderedItems[ci + 1];
+          const m2 = bisetInfo.metaByUid[it2.uid];
+          if (m2 && m2.letter === m.letter && m2.order === 2) {
+            const theme = BISET_THEMES[m.letter] || BISET_THEMES.A;
+            const pairDone = isItemDone(it) && isItemDone(it2);
+            const pairActive = !pairDone && activeBisetLetter === m.letter;
+            const statusPill = pairDone
+              ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider bg-emerald-500 text-white">Concluído</span>`
+              : pairActive
+              ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider ${theme.agora}">Em ação</span>`
+              : '';
+            cardChunks.push(`
+              <div class="rounded-3xl border-2 ${pairDone ? 'bg-emerald-50/40 border-emerald-200' : (pairActive ? theme.wrapActive : theme.wrap)} p-2 space-y-2 transition">
+                <div class="flex items-center justify-between px-2 pt-0.5">
+                  <div class="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider ${pairDone ? 'text-emerald-800' : theme.headerText}">
+                    <span class="w-2 h-2 rounded-full ${pairDone ? 'bg-emerald-500' : theme.dot}"></span>
+                    <span>Par ${m.letter} · Bi-set ${m.letter}1 + ${m.letter}2</span>
+                  </div>
+                  ${statusPill}
+                </div>
+                ${renderHojeCardHtml(it, ci)}
+                ${renderHojeCardHtml(it2, ci + 1)}
+              </div>
+            `);
+            ci += 2;
+            continue;
+          }
+        }
+        cardChunks.push(renderHojeCardHtml(it, ci));
+        ci++;
+      }
+      const cards = cardChunks.join('');
 
       const mesoHoje = getMesocycleInfo();
       const mesoBanner = mesoHoje.needsReview ? `
