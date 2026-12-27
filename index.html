@@ -1239,6 +1239,27 @@
     if (!state.weights) state.weights = {};
     if (!state.activeWorkoutChecks) state.activeWorkoutChecks = {};
     if (!state.sessionOverrides || typeof state.sessionOverrides !== 'object') state.sessionOverrides = {};
+    const ALL_EQUIP_TAGS = ['peso_corporal', 'halteres', 'banco', 'barra', 'polia', 'barra_fixa', 'smith', 'maquinas'];
+    const EQUIPMENT_TAGS = [
+      { id: 'peso_corporal', label: 'Corpo / Colchonete' },
+      { id: 'halteres', label: 'Halteres' },
+      { id: 'banco', label: 'Banco' },
+      { id: 'barra', label: 'Barra / Anilha' },
+      { id: 'polia', label: 'Polia / Cabo' },
+      { id: 'barra_fixa', label: 'Barra Fixa / Paralelas' },
+      { id: 'smith', label: 'Smith' },
+      { id: 'maquinas', label: 'Máquinas' }
+    ];
+    if (!Array.isArray(state.locations) || !state.locations.length) {
+      state.locations = [
+        { id: 'loc_principal', name: 'Academia Completa', tags: [...ALL_EQUIP_TAGS] },
+        { id: 'loc_predio', name: 'Prédio', tags: ['peso_corporal', 'halteres', 'banco', 'polia'] },
+        { id: 'loc_hotel', name: 'Hotel / Viagem', tags: ['peso_corporal', 'halteres', 'banco'] }
+      ];
+    }
+    if (!state.primaryLocationId || !state.locations.some(l => l.id === state.primaryLocationId)) {
+      state.primaryLocationId = state.locations[0].id;
+    }
     if (typeof state.coachKeyDrawerOpen !== 'boolean') state.coachKeyDrawerOpen = false;
     if (state.pendingCoachProposal === undefined) state.pendingCoachProposal = null;
     if (!Array.isArray(state.program.completedInCycle)) state.program.completedInCycle = [];
@@ -1675,6 +1696,286 @@
     }
 
     // =========================================================================
+    // LOCATIONS / GYM EQUIPMENT PROFILES
+    // =========================================================================
+    function getExerciseEquipTags(ex) {
+      const s = String((ex && ex.equipment) || '').toLowerCase();
+      if (!s) return [['peso_corporal']];
+      // Return array of alternative tag-sets (outer = OR, inner = AND)
+      // e.g. 'Halter / Hack' => [['halteres'], ['maquinas']]
+      const parts = s.split('/').map(p => p.trim()).filter(Boolean);
+      const mapToken = (tok) => {
+        if (/peso corporal|colchonete|bola|elástic|elastic/.test(tok)) return 'peso_corporal';
+        if (/halter|kettlebell/.test(tok)) return 'halteres';
+        if (/banco romano/.test(tok)) return 'banco';
+        if (/banco|step/.test(tok)) return 'banco';
+        if (/barra fixa|paralelas/.test(tok)) return 'barra_fixa';
+        if (/smith/.test(tok)) return 'smith';
+        if (/polia|cabo|crossover|corda/.test(tok)) return 'polia';
+        if (/barra|rack|anilha|trap bar/.test(tok)) return 'barra';
+        if (/máq|maq|leg press|hack|extensora|flexora|abdutora|adutora|peck|graviton/.test(tok)) return 'maquinas';
+        return 'peso_corporal';
+      };
+      const rawTags = Array.from(new Set(parts.map(mapToken)));
+      // Common combo pairs like "Halteres / Banco" or "Barra / Banco" require both unless one is clearly a machine alternative
+      const hasMachine = rawTags.includes('maquinas') || rawTags.includes('smith');
+      const hasFree = rawTags.some(t => t === 'halteres' || t === 'barra' || t === 'peso_corporal' || t === 'barra_fixa');
+      if (hasMachine && hasFree) {
+        return rawTags.map(t => [t]);
+      }
+      if (rawTags.length === 2 && rawTags.includes('banco')) {
+        // e.g. Halteres + Banco, Barra + Banco, Peso Corporal + Banco
+        return [rawTags];
+      }
+      if (rawTags.length === 2 && rawTags.includes('polia') && rawTags.includes('barra')) {
+        return [['polia']];
+      }
+      return rawTags.length ? rawTags.map(t => [t]) : [['peso_corporal']];
+    }
+
+    function isExerciseAvailableAtLocation(ex, loc) {
+      if (!ex) return false;
+      if (!loc || !Array.isArray(loc.tags)) return true;
+      const have = new Set(loc.tags);
+      if (have.size >= ALL_EQUIP_TAGS.length) return true;
+      const alts = getExerciseEquipTags(ex);
+      return alts.some(reqSet => reqSet.every(t => have.has(t)));
+    }
+
+    function getLocationById(id) {
+      return (state.locations || []).find(l => l.id === id) || null;
+    }
+
+    function getPrimaryLocation() {
+      return getLocationById(state.primaryLocationId) || (state.locations && state.locations[0]) || null;
+    }
+
+    function getActiveTodayLocation(workoutCode) {
+      const ov = workoutCode && state.sessionOverrides && state.sessionOverrides[workoutCode];
+      if (ov && ov.locationId) {
+        const l = getLocationById(ov.locationId);
+        if (l) return l;
+      }
+      return getPrimaryLocation();
+    }
+
+    function countExercisesAtLocation(loc) {
+      return EXERCISES.filter(ex => isExerciseAvailableAtLocation(ex, loc)).length;
+    }
+
+    function adaptWorkoutForLocation(baseWorkout, loc) {
+      const origItems = baseWorkout.items || [];
+      const lumbarCare = !!(state.program && state.program.profile && state.program.profile.lumbarCare);
+      const usedIds = new Set(origItems.map(it => it.exerciseId));
+      const nextItems = [];
+      let swapped = 0;
+
+      for (const it of origItems) {
+        const ex = EX_MAP[it.exerciseId];
+        if (!ex || isExerciseAvailableAtLocation(ex, loc)) {
+          nextItems.push({ ...it });
+          continue;
+        }
+        const candidates = EXERCISES.filter(c =>
+          c.muscle === ex.muscle &&
+          !usedIds.has(c.id) &&
+          !(state.excludedExercises || []).includes(c.id) &&
+          isExerciseAvailableAtLocation(c, loc)
+        ).sort((a, b) => {
+          const score = (c) => {
+            let s = 0;
+            if (c.stimulus === ex.stimulus) s += 30;
+            if (c.sub === ex.sub) s += 12;
+            if (SHORT_IDS && SHORT_IDS[c.id]) s += 8;
+            if (typeof NICHE_EXERCISE_IDS !== 'undefined' && NICHE_EXERCISE_IDS.has(c.id)) s -= 20;
+            if (lumbarCare && hasLumbarWarning(c.id)) s -= 15;
+            return s;
+          };
+          return score(b) - score(a);
+        });
+
+        if (candidates.length) {
+          const pick = candidates[0];
+          usedIds.add(pick.id);
+          nextItems.push({ ...it, exerciseId: pick.id });
+          swapped++;
+        } else {
+          // Keep original if no compatible substitute exists in catalog
+          nextItems.push({ ...it });
+        }
+      }
+      return { nextItems, swapped };
+    }
+
+    function selectTodayLocation(workoutCode, locId) {
+      const primary = getPrimaryLocation();
+      const target = getLocationById(locId);
+      if (!target) return;
+      if (!state.sessionOverrides) state.sessionOverrides = {};
+
+      if (primary && target.id === primary.id) {
+        if (state.sessionOverrides[workoutCode] && state.sessionOverrides[workoutCode].locationId) {
+          delete state.sessionOverrides[workoutCode];
+          saveState();
+          showToast(`Voltando para ${primary.name} (ficha principal).`, 'info');
+          render();
+        }
+        return;
+      }
+
+      const baseW = state.program.workouts.find(w => w.code === workoutCode);
+      if (!baseW) return;
+      const { nextItems, swapped } = adaptWorkoutForLocation(baseW, target);
+      state.sessionOverrides[workoutCode] = {
+        items: nextItems,
+        locationId: target.id,
+        note: swapped > 0 ? `Local: ${target.name} (${swapped} ${swapped === 1 ? 'troca' : 'trocas'})` : `Local: ${target.name} (100% compatível)`
+      };
+      saveState();
+      showToast(
+        swapped > 0
+          ? `Treino adaptado para ${target.name} (${swapped} ${swapped === 1 ? 'troca só hoje' : 'trocas só hoje'})`
+          : `${target.name}: todos os exercícios já estão disponíveis!`,
+        'success'
+      );
+      render();
+    }
+
+    function openLocationsModal() {
+      const root = document.getElementById('modal-root');
+      const primaryId = state.primaryLocationId;
+      const cardsHtml = state.locations.map(loc => {
+        const isPrimary = loc.id === primaryId;
+        const availCount = countExercisesAtLocation(loc);
+        const tagButtons = EQUIPMENT_TAGS.map(t => {
+          const active = (loc.tags || []).includes(t.id);
+          return `
+            <button type="button" onclick="toggleLocationTag('${loc.id}', '${t.id}')" class="px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
+              active
+                ? 'bg-brand-600 text-white border-brand-600'
+                : 'bg-slate-50 text-slate-500 border-slate-200 hover:border-slate-300'
+            }">${t.label}</button>
+          `;
+        }).join('');
+        return `
+          <div class="rounded-2xl border ${isPrimary ? 'border-brand-500 bg-brand-50/30' : 'border-slate-200 bg-white'} p-3 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <input type="text" value="${escapeHtml(loc.name)}" onchange="renameLocation('${loc.id}', this.value)" class="flex-1 min-w-0 bg-transparent text-sm font-extrabold text-slate-900 border-b border-transparent focus:border-brand-500 focus:outline-none py-0.5" />
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" onclick="setPrimaryLocation('${loc.id}')" class="px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
+                  isPrimary
+                    ? 'bg-brand-600 text-white border-brand-600'
+                    : 'bg-white text-slate-600 border-slate-200 hover:border-brand-400'
+                }" title="Definir como academia principal">${isPrimary ? '★ Principal' : 'Tornar principal'}</button>
+                ${(!isPrimary && state.locations.length > 1) ? `
+                  <button type="button" onclick="deleteLocation('${loc.id}')" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-500 hover:text-rose-600 flex items-center justify-center" title="Excluir local">
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                  </button>
+                ` : ''}
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-1.5">${tagButtons}</div>
+            <div class="text-[10px] font-semibold text-slate-500">${availCount} / ${EXERCISES.length} exercícios disponíveis neste local</div>
+          </div>
+        `;
+      }).join('');
+
+      root.innerHTML = `
+        <div class="fixed inset-0 z-[80] bg-slate-950/60 flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="if(event.target===this) closeLocationsModal()">
+          <div class="bg-slate-50 w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden animate-in">
+            <div class="px-4 py-3.5 bg-white border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 class="text-sm font-extrabold text-slate-900">Locais & Equipamentos</h3>
+                <p class="text-[11px] text-slate-500">Defina sua academia principal e alterne outras na aba Hoje.</p>
+              </div>
+              <button type="button" onclick="closeLocationsModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600">
+                <i data-lucide="x" class="w-4 h-4"></i>
+              </button>
+            </div>
+            <div class="p-4 space-y-3 overflow-y-auto flex-1">
+              ${cardsHtml}
+              <button type="button" onclick="addNewLocation()" class="w-full py-2.5 rounded-xl bg-white border border-dashed border-slate-300 hover:border-brand-500 text-xs font-bold text-slate-600 hover:text-brand-700 flex items-center justify-center gap-1.5">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                <span>Adicionar novo local</span>
+              </button>
+            </div>
+            <div class="px-4 py-3 bg-white border-t border-slate-200">
+              <button type="button" onclick="closeLocationsModal()" class="w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold">Concluir</button>
+            </div>
+          </div>
+        </div>
+      `;
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function closeLocationsModal() {
+      const root = document.getElementById('modal-root');
+      if (root) root.innerHTML = '';
+      render();
+    }
+
+    function toggleLocationTag(locId, tagId) {
+      const loc = getLocationById(locId);
+      if (!loc) return;
+      const set = new Set(loc.tags || []);
+      if (set.has(tagId)) {
+        if (set.size <= 1) {
+          showToast('Mantenha pelo menos 1 equipamento neste local.', 'warning');
+          return;
+        }
+        set.delete(tagId);
+      } else {
+        set.add(tagId);
+      }
+      loc.tags = Array.from(set);
+      saveState();
+      openLocationsModal();
+    }
+
+    function setPrimaryLocation(locId) {
+      const loc = getLocationById(locId);
+      if (!loc) return;
+      state.primaryLocationId = locId;
+      saveState();
+      showToast(`${loc.name} definida como academia principal.`, 'success');
+      openLocationsModal();
+    }
+
+    function renameLocation(locId, val) {
+      const loc = getLocationById(locId);
+      const clean = String(val || '').trim();
+      if (!loc || !clean) return;
+      loc.name = clean;
+      saveState();
+    }
+
+    function addNewLocation() {
+      const id = 'loc_' + Date.now();
+      state.locations.push({
+        id,
+        name: `Local ${state.locations.length + 1}`,
+        tags: ['peso_corporal', 'halteres', 'banco']
+      });
+      saveState();
+      openLocationsModal();
+    }
+
+    function deleteLocation(locId) {
+      if (locId === state.primaryLocationId || state.locations.length <= 1) return;
+      state.locations = state.locations.filter(l => l.id !== locId);
+      // Clear overrides pointing to deleted location
+      if (state.sessionOverrides) {
+        Object.keys(state.sessionOverrides).forEach(code => {
+          if (state.sessionOverrides[code] && state.sessionOverrides[code].locationId === locId) {
+            delete state.sessionOverrides[code];
+          }
+        });
+      }
+      saveState();
+      openLocationsModal();
+    }
+
+    // =========================================================================
     // VIEW: HOJE (Active Workout Execution)
     // =========================================================================
     function getEffectiveWorkout(workout) {
@@ -2033,6 +2334,19 @@
             <div class="mt-3 flex items-center gap-2 overflow-x-auto hide-scrollbar pb-0.5">
               ${workoutSelector}
             </div>
+            <div class="mt-2.5 flex items-center gap-2 bg-slate-800/80 border border-slate-700 rounded-xl px-2.5 py-1.5">
+              <i data-lucide="map-pin" class="w-3.5 h-3.5 text-brand-400 shrink-0"></i>
+              <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0">Local</span>
+              <select onchange="selectTodayLocation('${workout.code}', this.value)" class="flex-1 min-w-0 bg-transparent text-[11px] font-bold text-white focus:outline-none truncate">
+                ${(state.locations || []).map(l => {
+                  const activeLoc = getActiveTodayLocation(workout.code);
+                  const sel = activeLoc && activeLoc.id === l.id ? 'selected' : '';
+                  const star = l.id === state.primaryLocationId ? ' ★' : '';
+                  return `<option value="${l.id}" class="text-slate-900" ${sel}>${escapeHtml(l.name)}${star}</option>`;
+                }).join('')}
+              </select>
+              <button type="button" onclick="openLocationsModal()" class="shrink-0 px-2 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-[10px] font-bold text-slate-200 transition">Gerenciar</button>
+            </div>
             ${bisetInfo.pairs.length ? `
               <button type="button" onclick="toggleBisetMode()" class="mt-3 w-full py-2 px-3 rounded-xl border text-[11px] font-bold flex items-center justify-between transition ${
                 bisetOn
@@ -2199,11 +2513,13 @@
         };
       });
 
+      const usedLoc = getActiveTodayLocation(workout.code);
       state.history.unshift({
         id: 'log_' + Date.now(),
         date: new Date().toISOString(),
         code: workout.code,
         title: workout.title,
+        locationName: usedLoc ? usedLoc.name : '',
         programId: state.program.id,
         totalVolume: Math.round(totalVolume),
         setsCompleted,
