@@ -6452,7 +6452,7 @@ Pedido do usuário: ${text}`;
     async function fetchGeminiTtsUrl(text, voiceName, key) {
       const cacheKey = `${voiceName}|${text}`;
       if (_ttsCache.has(cacheKey)) return _ttsCache.get(cacheKey);
-      const prompt = `Fale de forma natural, amigável e motivadora em português do Brasil, como um personal trainer acompanhando o treino: ${text}`;
+      const prompt = text;
       const models = ['gemini-2.5-flash-preview-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview'];
       let lastErr = null;
       for (const model of models) {
