@@ -2040,6 +2040,7 @@
       state.sessionOverrides[workoutCode] = {
         items: nextItems,
         locationId: target.id,
+        programId: state.program && state.program.id,
         note: swapped > 0 ? `Local: ${target.name} (${swapped} ${swapped === 1 ? 'troca' : 'trocas'})` : `Local: ${target.name} (100% compatível)`
       };
       saveState();
@@ -2449,19 +2450,30 @@ Responda APENAS um JSON válido neste formato exato:
     function refreshActiveLocationOverrides() {
       if (!state.sessionOverrides || !state.program || !Array.isArray(state.program.workouts)) return false;
       let updated = false;
+      const curProgId = state.program && state.program.id;
       for (const [code, ov] of Object.entries(state.sessionOverrides)) {
-        if (ov && ov.locationId) {
+        if (!ov) continue;
+        if (ov.programId && curProgId && ov.programId !== curProgId) {
+          delete state.sessionOverrides[code];
+          updated = true;
+          continue;
+        }
+        if (ov.locationId) {
           const loc = getLocationById(ov.locationId);
           const baseW = state.program.workouts.find(w => w.code === code);
-          if (loc && baseW) {
-            const { nextItems, swapped } = adaptWorkoutForLocation(baseW, loc);
-            state.sessionOverrides[code] = {
-              items: nextItems,
-              locationId: loc.id,
-              note: swapped > 0 ? `Local: ${loc.name} (${swapped} ${swapped === 1 ? 'troca' : 'trocas'})` : `Local: ${loc.name} (100% compatível)`
-            };
+          if (!loc || !baseW) {
+            delete state.sessionOverrides[code];
             updated = true;
+            continue;
           }
+          const { nextItems, swapped } = adaptWorkoutForLocation(baseW, loc);
+          state.sessionOverrides[code] = {
+            items: nextItems,
+            locationId: loc.id,
+            programId: curProgId,
+            note: swapped > 0 ? `Local: ${loc.name} (${swapped} ${swapped === 1 ? 'troca' : 'trocas'})` : `Local: ${loc.name} (100% compatível)`
+          };
+          updated = true;
         }
       }
       if (updated) saveState();
@@ -5205,6 +5217,8 @@ Pedido do usuário: ${text}`;
       state.profile = profile;
       state.program = generateProgram(profile, excludedIds, recentIds, nextCycle);
       state.activeWorkoutChecks = {};
+      state.sessionOverrides = {};
+      state.lastSwapUndo = null;
       lastInteractedUid = null;
       expandedCompletedUids = new Set();
       state.selectedWorkoutCode = state.program.workouts[0].code;
