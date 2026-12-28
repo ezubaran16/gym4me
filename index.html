@@ -2436,6 +2436,26 @@ Responda APENAS um JSON válido neste formato exato:
       }
       const root = document.getElementById('modal-root');
       if (root) root.innerHTML = '';
+      // Re-adapt any active workout override whose location may have just been edited
+      if (state.sessionOverrides && state.program && Array.isArray(state.program.workouts)) {
+        let updated = false;
+        for (const [code, ov] of Object.entries(state.sessionOverrides)) {
+          if (ov && ov.locationId) {
+            const loc = getLocationById(ov.locationId);
+            const baseW = state.program.workouts.find(w => w.code === code);
+            if (loc && baseW) {
+              const { nextItems, swapped } = adaptWorkoutForLocation(baseW, loc);
+              state.sessionOverrides[code] = {
+                items: nextItems,
+                locationId: loc.id,
+                note: swapped > 0 ? `Local: ${loc.name} (${swapped} ${swapped === 1 ? 'troca' : 'trocas'})` : `Local: ${loc.name} (100% compatível)`
+              };
+              updated = true;
+            }
+          }
+        }
+        if (updated) saveState();
+      }
       render();
     }
 
