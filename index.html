@@ -151,7 +151,7 @@
   <div id="focus-mode-overlay" class="hidden fixed inset-0 z-[95] flex flex-col select-none"></div>
 
   <!-- Full-screen In-App Execution & YouTube Shorts Overlay (Rule 4) -->
-  <div id="shorts-overlay" class="hidden fixed inset-0 z-[90] bg-slate-950 text-white flex flex-col">
+  <div id="shorts-overlay" class="hidden fixed inset-0 z-[110] bg-slate-950 text-white flex flex-col">
     <div class="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-950/95">
       <div class="min-w-0 pr-3">
         <div id="shorts-badge" class="text-[10px] font-bold uppercase tracking-wider text-brand-500">Visualização Rápida</div>
@@ -3079,7 +3079,7 @@ Responda APENAS um JSON válido neste formato exato:
           </div>
           ${bisetOn && bisetInfo.pairs.length ? `
             <div class="bg-indigo-50 border border-indigo-200 rounded-xl px-3 py-2 text-[11px] text-indigo-800 leading-relaxed">
-              <strong>Modo bi-set:</strong> alterne <strong>A1 → 30–45s → A2 → descanso normal</strong> (e assim por diante). Os exercícios originais continuam preservados.
+              <strong>Modo bi-set:</strong> vá <strong>direto de A1 → A2</strong> e faça o <strong>descanso normal após A2</strong>. Os exercícios originais continuam preservados.
             </div>
           ` : ''}
 
@@ -6101,15 +6101,26 @@ Pedido do usuário: ${text}`;
     }
 
     function speakFocusText(text) {
-      if (!state.focusVoice) return;
+      if (!state.focusVoice || !text) return;
       try {
-        if ('speechSynthesis' in window) {
-          window.speechSynthesis.cancel();
+        if (!('speechSynthesis' in window)) return;
+        const ss = window.speechSynthesis;
+        try { ss.resume(); } catch (_) {}
+        try { ss.cancel(); } catch (_) {}
+        const fire = () => {
           const u = new SpeechSynthesisUtterance(text);
           u.lang = 'pt-BR';
-          u.rate = 1.02;
-          window.speechSynthesis.speak(u);
-        }
+          u.rate = 1.0;
+          u.volume = 1.0;
+          try {
+            const voices = ss.getVoices() || [];
+            const ptVoice = voices.find(v => /pt-br/i.test(v.lang)) || voices.find(v => /^pt/i.test(v.lang));
+            if (ptVoice) u.voice = ptVoice;
+          } catch (_) {}
+          try { ss.resume(); } catch (_) {}
+          ss.speak(u);
+        };
+        setTimeout(fire, 80);
       } catch (_) {}
     }
 
@@ -6154,7 +6165,7 @@ Pedido do usuário: ${text}`;
             const hasA = r < sa;
             const hasB = r < sb;
             if (hasA) {
-              const shortRest = hasB ? 40 : getEffectiveRest(ea);
+              const shortRest = hasB ? 0 : getEffectiveRest(ea);
               pushSet(a, r, shortRest, p.letter, `${p.letter}1`, eb ? eb.name : '');
             }
             if (hasB) {
@@ -6280,6 +6291,13 @@ Pedido do usuário: ${text}`;
       _focus.restTotalSec = Math.max(10, Number(seconds) || 60);
       _focus.restEndTime = Date.now() + _focus.restTotalSec * 1000;
       requestTimerWakeLock();
+      const upNext = _focus.queue[nextIdx];
+      if (upNext && EX_MAP[upNext.exId]) {
+        const nex = EX_MAP[upNext.exId];
+        const w = getFocusLoadValue(upNext.exId);
+        const wText = w !== '' && w > 0 ? `, com ${w} ${nex.isIsometric ? 'segundos' : 'quilos'}` : '';
+        speakFocusText(`Descanse ${_focus.restTotalSec} segundos. Próximo: ${nex.name}${wText}`);
+      }
       renderFocusMode();
       _focus.restTimer = setInterval(() => {
         if (!_focus.open || _focus.phase !== 'rest') {
@@ -6297,15 +6315,13 @@ Pedido do usuário: ${text}`;
 
     function skipFocusRest(fromTimerEnd = false) {
       stopFocusRestTimer();
-      if (fromTimerEnd) {
-        playTimerDoneAlert();
-        const nextStep = _focus.queue[_focus.pendingIndex];
-        if (nextStep) {
-          const nex = EX_MAP[nextStep.exId];
-          const w = getFocusLoadValue(nextStep.exId);
-          const wText = w !== '' && w > 0 ? `, com ${w} ${nex && nex.isIsometric ? 'segundos' : 'quilos'}` : '';
-          speakFocusText(`Inicie ${nex ? nex.name : 'o próximo exercício'}${wText}`);
-        }
+      if (fromTimerEnd) playTimerDoneAlert();
+      const nextStep = _focus.queue[_focus.pendingIndex];
+      if (nextStep) {
+        const nex = EX_MAP[nextStep.exId];
+        const w = getFocusLoadValue(nextStep.exId);
+        const wText = w !== '' && w > 0 ? `, com ${w} ${nex && nex.isIsometric ? 'segundos' : 'quilos'}` : '';
+        speakFocusText(`Inicie ${nex ? nex.name : 'o próximo exercício'}${wText}`);
       }
       _focus.phase = 'set';
       renderFocusMode();
@@ -6328,6 +6344,20 @@ Pedido do usuário: ${text}`;
         _focus.phase = 'done';
         playTimerDoneAlert();
         speakFocusText('Treino concluído! Parabéns!');
+        renderFocusMode();
+        return;
+      }
+      if ((Number(cur.restSec) || 0) <= 0) {
+        stopFocusRestTimer();
+        _focus.phase = 'set';
+        _focus.pendingIndex = nextIdx;
+        const nextStep = _focus.queue[nextIdx];
+        if (nextStep) {
+          const nex = EX_MAP[nextStep.exId];
+          const w = getFocusLoadValue(nextStep.exId);
+          const wText = w !== '' && w > 0 ? `, com ${w} ${nex && nex.isIsometric ? 'segundos' : 'quilos'}` : '';
+          speakFocusText(`Agora: ${nex ? nex.name : 'próximo exercício'}${wText}`);
+        }
         renderFocusMode();
         return;
       }
@@ -6460,9 +6490,12 @@ Pedido do usuário: ${text}`;
         }">S${idx + 1}</div>`;
       }).join('') : '';
 
-      const afterLabel = nextStep && nextStep.exId !== step.exId && EX_MAP[nextStep.exId]
-        ? `Depois (${step.restSec}s): ${escapeHtml(EX_MAP[nextStep.exId].name)}`
-        : (step && step.setIdx + 1 < step.totalSets ? `Depois: descanso de ${step.restSec}s → S${step.setIdx + 2}` : 'Última série do treino!');
+      const isDirectNext = step && (Number(step.restSec) || 0) <= 0 && nextStep;
+      const afterLabel = isDirectNext && EX_MAP[nextStep.exId]
+        ? `Direto para: ${escapeHtml(EX_MAP[nextStep.exId].name)} (sem descanso)`
+        : (nextStep && nextStep.exId !== step.exId && EX_MAP[nextStep.exId]
+            ? `Depois (${step.restSec}s): ${escapeHtml(EX_MAP[nextStep.exId].name)}`
+            : (step && step.setIdx + 1 < step.totalSets ? `Depois: descanso de ${step.restSec}s → S${step.setIdx + 2}` : 'Última série do treino!'));
 
       root.className = 'fixed inset-0 z-[95] bg-slate-950 text-white flex flex-col select-none';
       root.innerHTML = `${topBar}
@@ -6477,7 +6510,7 @@ Pedido do usuário: ${text}`;
           <div>
             <div class="text-xs font-bold uppercase tracking-wider text-slate-400">${ex ? escapeHtml(ex.muscle + (ex.sub ? ' · ' + ex.sub : '')) : ''}</div>
             <h2 class="text-2xl sm:text-3xl font-black text-white leading-tight mt-1">${ex ? escapeHtml(ex.name) : ''}</h2>
-            <p class="text-sm font-semibold text-emerald-300 mt-1.5">Série ${step ? step.setIdx + 1 : 1} de ${step ? step.totalSets : 1} · ${step ? escapeHtml(step.reps) : ''} ${ex && ex.isIsometric ? 'seg' : 'reps'} · RIR ${step ? escapeHtml(step.rir) : '1-2'}</p>
+            <p class="text-sm font-semibold text-emerald-300 mt-1.5">Série ${step ? step.setIdx + 1 : 1} de ${step ? step.totalSets : 1} · ${step ? escapeHtml(step.reps) : ''} ${ex && ex.isIsometric ? 'seg' : 'reps'} · ${step && step.rir ? (String(step.rir).toUpperCase().startsWith('RIR') ? escapeHtml(step.rir) : 'RIR ' + escapeHtml(step.rir)) : 'RIR 1-2'}</p>
           </div>
           <div class="rounded-2xl bg-white/5 border border-white/15 p-4">
             <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">${ex && ex.isIsometric ? 'Tempo alvo' : 'Carga atual'} (${unit})</div>
@@ -6492,7 +6525,7 @@ Pedido do usuário: ${text}`;
         </div>
         <div class="p-4 pb-6 shrink-0">
           <button type="button" onclick="completeFocusSet()" class="w-full py-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 text-base font-black tracking-wide shadow-xl transition">
-            CONCLUIR SÉRIE · DESCANSAR
+            ${isDirectNext && nextStep.pairRole ? `CONCLUIR · IR PARA ${nextStep.pairRole}` : 'CONCLUIR SÉRIE · DESCANSAR'}
           </button>
         </div>`;
       if (window.lucide) lucide.createIcons();
