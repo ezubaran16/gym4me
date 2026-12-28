@@ -1265,32 +1265,8 @@
     if (typeof state.coachKeyDrawerOpen !== 'boolean') state.coachKeyDrawerOpen = false;
     if (!state.exerciseFeedback || typeof state.exerciseFeedback !== 'object') state.exerciseFeedback = {};
     if (!Array.isArray(state.coachMemory)) state.coachMemory = [];
-    if (!state.dailyCheck || typeof state.dailyCheck !== 'object') state.dailyCheck = null;
     if (!state.lastSwapUndo || typeof state.lastSwapUndo !== 'object') state.lastSwapUndo = null;
     if (!state.pendingMemoryProposal || typeof state.pendingMemoryProposal !== 'object') state.pendingMemoryProposal = null;
-
-    function getTodayDateKey() {
-      const d = new Date();
-      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-    }
-
-    function getTodayCheckStatus() {
-      if (!state.dailyCheck || state.dailyCheck.date !== getTodayDateKey()) return null;
-      return state.dailyCheck.status || null;
-    }
-
-    function setDailyCheck(status) {
-      if (!['ready', 'adjust', 'pain'].includes(status)) return;
-      if (getTodayCheckStatus() === status) {
-        state.dailyCheck = null;
-      } else {
-        state.dailyCheck = { date: getTodayDateKey(), status };
-      }
-      saveState();
-      render();
-      const labels = { ready: 'Check-in: pronto para treinar', adjust: 'Check-in: dia de ajustar o ritmo', pain: 'Check-in: sinal de dor registrado' };
-      if (state.dailyCheck) showToast(labels[status] || 'Check-in salvo', status === 'pain' ? 'warning' : 'info');
-    }
 
     function getLastRecordedLoad(exId) {
       for (const h of (state.history || [])) {
@@ -2788,23 +2764,10 @@ Responda APENAS um JSON válido neste formato exato:
         </div>
       ` : '';
 
-      const todayCheck = getTodayCheckStatus();
-      const dailyCheckBar = `
-        <div class="bg-white rounded-2xl border border-slate-200 p-2.5 shadow-sm flex items-center justify-between gap-2">
-          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 pl-1 shrink-0">Hoje</span>
-          <div class="flex items-center gap-1.5 flex-1 justify-end">
-            <button type="button" onclick="setDailyCheck('ready')" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition ${todayCheck === 'ready' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-emerald-300'}">Pronto</button>
-            <button type="button" onclick="setDailyCheck('adjust')" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition ${todayCheck === 'adjust' ? 'bg-amber-500 text-white border-amber-500' : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-amber-300'}">Ajustar</button>
-            <button type="button" onclick="setDailyCheck('pain')" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition ${todayCheck === 'pain' ? 'bg-rose-600 text-white border-rose-600' : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-rose-300'}">Com dor</button>
-          </div>
-        </div>
-      `;
-
       return `
         <div class="space-y-3.5">
           ${swapUndoBanner}
           ${sessionOverrideBanner}
-          ${dailyCheckBar}
           ${mesoBanner}
           ${lumbarDisclaimerBanner()}
           ${longHint}
@@ -4091,11 +4054,9 @@ Responda APENAS um JSON válido neste formato exato:
         const ex = EX_MAP[it.exerciseId];
         return ex ? `${ex.id}:${ex.name}(${ex.muscle},${it.sets}x${it.reps}${hasLumbarWarning(ex.id) ? ',aviso_lombar' : ''})` : '';
       }).filter(Boolean).join('; ');
-      const checkMap = { ready: 'pronto', adjust: 'ajustar ritmo', pain: 'com dor hoje' };
-      const checkLabel = getTodayCheckStatus() ? checkMap[getTodayCheckStatus()] : 'não informado';
       const memText = (state.coachMemory && state.coachMemory.length) ? state.coachMemory.join(' | ') : 'nenhuma';
       const fbItems = Object.entries(state.exerciseFeedback || {}).slice(0, 12).map(([id, v]) => `${EX_MAP[id]?.name || id}:${v.status}`).join(', ');
-      const contextSummary = `Treino ativo ${activeWorkout.code} (${activeWorkout.title}), tempo estimado ~${estimateWorkoutMinutes(activeWorkout, !!state.bisetMode)} min. Check-in de hoje: ${checkLabel}. Itens: ${exList}. Perfil: ${state.program.profile.level}, ${state.program.profile.goal}, ${state.program.profile.days}x/sem, alerta lombar: ${state.program.profile?.lumbarCare ? 'sim' : 'não'}. Preferências salvas: ${memText}. Feedback de tolerância: ${fbItems || 'nenhum'}.`;
+      const contextSummary = `Treino ativo ${activeWorkout.code} (${activeWorkout.title}), tempo estimado ~${estimateWorkoutMinutes(activeWorkout, !!state.bisetMode)} min. Itens: ${exList}. Perfil: ${state.program.profile.level}, ${state.program.profile.goal}, ${state.program.profile.days}x/sem, alerta lombar: ${state.program.profile?.lumbarCare ? 'sim' : 'não'}. Preferências salvas: ${memText}. Feedback de tolerância: ${fbItems || 'nenhum'}.`;
 
       const systemPrompt = `Você é o Coach IA do Gym4Me. Você NUNCA monta treino livre fora do app — você apenas traduz o pedido do usuário em JSON estruturado para o motor determinístico do app executar com segurança.
 Responda APENAS um objeto JSON válido com este formato:
