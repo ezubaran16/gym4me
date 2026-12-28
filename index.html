@@ -147,6 +147,9 @@
   <!-- Interactive Guided Tour Overlay -->
   <div id="tour-root" class="hidden fixed inset-0 z-[120] pointer-events-none"></div>
 
+  <!-- Full-screen Focus Mode (Garmin-style single button) -->
+  <div id="focus-mode-overlay" class="hidden fixed inset-0 z-[95] flex flex-col select-none"></div>
+
   <!-- Full-screen In-App Execution & YouTube Shorts Overlay (Rule 4) -->
   <div id="shorts-overlay" class="hidden fixed inset-0 z-[90] bg-slate-950 text-white flex flex-col">
     <div class="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-950/95">
@@ -3056,6 +3059,10 @@ Responda APENAS um JSON válido neste formato exato:
               </select>
               <button type="button" onclick="openLocationsModal()" class="shrink-0 px-2 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-[10px] font-bold text-slate-200 transition">Gerenciar</button>
             </div>
+            <button type="button" onclick="openFocusMode()" class="mt-3 w-full py-2.5 px-3.5 rounded-xl bg-brand-600 hover:bg-brand-500 active:scale-[0.99] text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-lg shadow-brand-900/30 transition">
+              <i data-lucide="play" class="w-4 h-4 fill-current"></i>
+              <span>Iniciar Modo Foco (botão único)</span>
+            </button>
             ${bisetInfo.pairs.length ? `
               <button type="button" onclick="toggleBisetMode()" class="mt-3 w-full py-2 px-3 rounded-xl border text-[11px] font-bold flex items-center justify-between transition ${
                 bisetOn
@@ -6067,6 +6074,435 @@ Pedido do usuário: ${text}`;
 
     window.addEventListener('resize', () => {
       if (_tourIdx >= 0) renderTourStep();
+    });
+
+    // =========================================================================
+    // FOCUS MODE (Garmin-style single button execution + Wake Lock + Voice)
+    // =========================================================================
+    const _focus = {
+      open: false,
+      workoutCode: null,
+      phase: 'set', // 'set' | 'rest' | 'done'
+      queue: [],
+      completedSets: 0,
+      totalSets: 0,
+      restEndTime: null,
+      restTotalSec: 0,
+      restTimer: null,
+      pendingIndex: 0
+    };
+
+    function getFocusLoadValue(exId) {
+      if (state.weights && state.weights[exId] !== undefined && state.weights[exId] !== '') {
+        return Number(state.weights[exId]);
+      }
+      const last = typeof getLastRecordedLoad === 'function' ? getLastRecordedLoad(exId) : null;
+      return last !== null && Number.isFinite(last) ? Number(last) : '';
+    }
+
+    function speakFocusText(text) {
+      if (!state.focusVoice) return;
+      try {
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(text);
+          u.lang = 'pt-BR';
+          u.rate = 1.02;
+          window.speechSynthesis.speak(u);
+        }
+      } catch (_) {}
+    }
+
+    function toggleFocusVoice() {
+      state.focusVoice = !state.focusVoice;
+      saveState();
+      if (state.focusVoice) speakFocusText('Aviso por voz ativado');
+      renderFocusMode();
+    }
+
+    function buildFocusQueue(workout, bisetOn, bisetInfo) {
+      const queue = [];
+      if (!workout || !Array.isArray(workout.items)) return queue;
+      const usedUids = new Set();
+      const pushSet = (it, setIdx, restSec, pairLetter, pairRole, partnerName) => {
+        queue.push({
+          uid: it.uid,
+          exId: it.exerciseId,
+          setIdx,
+          totalSets: Number(it.sets) || 1,
+          reps: it.reps || '8-12',
+          rir: it.rir || '1-2',
+          restSec,
+          pairLetter: pairLetter || null,
+          pairRole: pairRole || null,
+          partnerName: partnerName || null
+        });
+      };
+
+      if (bisetOn && bisetInfo && Array.isArray(bisetInfo.pairs) && bisetInfo.pairs.length) {
+        for (const p of bisetInfo.pairs) {
+          const a = p.first;
+          const b = p.second;
+          usedUids.add(a.uid);
+          usedUids.add(b.uid);
+          const ea = EX_MAP[a.exerciseId];
+          const eb = EX_MAP[b.exerciseId];
+          const sa = Number(a.sets) || 1;
+          const sb = Number(b.sets) || 1;
+          const rounds = Math.max(sa, sb);
+          for (let r = 0; r < rounds; r++) {
+            const hasA = r < sa;
+            const hasB = r < sb;
+            if (hasA) {
+              const shortRest = hasB ? 40 : getEffectiveRest(ea);
+              pushSet(a, r, shortRest, p.letter, `${p.letter}1`, eb ? eb.name : '');
+            }
+            if (hasB) {
+              pushSet(b, r, getEffectiveRest(eb), p.letter, `${p.letter}2`, ea ? ea.name : '');
+            }
+          }
+        }
+      }
+
+      for (const it of workout.items) {
+        if (usedUids.has(it.uid)) continue;
+        const ex = EX_MAP[it.exerciseId];
+        const sets = Number(it.sets) || 1;
+        for (let r = 0; r < sets; r++) {
+          pushSet(it, r, getEffectiveRest(ex), null, null, null);
+        }
+      }
+      return queue;
+    }
+
+    function refreshFocusProgress() {
+      let done = 0;
+      for (const s of _focus.queue) {
+        const arr = state.activeWorkoutChecks[s.uid] || [];
+        if (arr[s.setIdx]) done++;
+      }
+      _focus.completedSets = done;
+      _focus.totalSets = _focus.queue.length;
+    }
+
+    function findNextUncheckedIndex(startIdx = 0) {
+      for (let i = startIdx; i < _focus.queue.length; i++) {
+        const s = _focus.queue[i];
+        const arr = state.activeWorkoutChecks[s.uid] || [];
+        if (!arr[s.setIdx]) return i;
+      }
+      for (let i = 0; i < startIdx; i++) {
+        const s = _focus.queue[i];
+        const arr = state.activeWorkoutChecks[s.uid] || [];
+        if (!arr[s.setIdx]) return i;
+      }
+      return -1;
+    }
+
+    function stopFocusRestTimer() {
+      if (_focus.restTimer) {
+        clearInterval(_focus.restTimer);
+        _focus.restTimer = null;
+      }
+      _focus.restEndTime = null;
+    }
+
+    function openFocusMode() {
+      const baseW = getNextPendingWorkout();
+      if (!baseW) return;
+      const { workout, override: sessionOv } = getEffectiveWorkout(baseW);
+      const bisetOn = sessionOv && typeof sessionOv.useBisets === 'boolean' ? sessionOv.useBisets : !!state.bisetMode;
+      const bisetInfo = computeBisetPairs(workout);
+      if (typeof stopTimer === 'function') stopTimer();
+      unlockTimerAudio();
+      requestTimerWakeLock();
+
+      _focus.open = true;
+      _focus.workoutCode = workout.code;
+      _focus.queue = buildFocusQueue(workout, bisetOn, bisetInfo);
+      refreshFocusProgress();
+      const nextIdx = findNextUncheckedIndex(0);
+      if (nextIdx === -1) {
+        _focus.phase = 'done';
+        _focus.pendingIndex = 0;
+      } else {
+        _focus.phase = 'set';
+        _focus.pendingIndex = nextIdx;
+      }
+      stopFocusRestTimer();
+      const el = document.getElementById('focus-mode-overlay');
+      if (el) el.classList.remove('hidden');
+      renderFocusMode();
+    }
+
+    function closeFocusMode() {
+      _focus.open = false;
+      stopFocusRestTimer();
+      releaseTimerWakeLock();
+      const el = document.getElementById('focus-mode-overlay');
+      if (el) {
+        el.classList.add('hidden');
+        el.innerHTML = '';
+      }
+      render();
+    }
+
+    function adjustFocusWeight(exId, delta) {
+      const ex = EX_MAP[exId];
+      if (!ex) return;
+      const curRaw = getFocusLoadValue(exId);
+      const cur = curRaw === '' ? 0 : Number(curRaw);
+      const next = Math.max(0, Math.round((cur + delta) * 2) / 2);
+      setWeight(exId, next === 0 ? '' : String(next));
+      renderFocusMode();
+    }
+
+    function setFocusWeightDirect(exId, val) {
+      setWeight(exId, String(val).replace(',', '.'));
+    }
+
+    function adjustFocusRest(deltaSec) {
+      if (_focus.phase !== 'rest' || !_focus.restEndTime) return;
+      _focus.restEndTime += deltaSec * 1000;
+      _focus.restTotalSec = Math.max(10, _focus.restTotalSec + deltaSec);
+      const rem = Math.max(0, Math.ceil((_focus.restEndTime - Date.now()) / 1000));
+      if (rem <= 0) {
+        skipFocusRest(true);
+      } else {
+        updateFocusRestDom();
+      }
+    }
+
+    function startFocusRest(seconds, nextIdx) {
+      stopFocusRestTimer();
+      _focus.phase = 'rest';
+      _focus.pendingIndex = nextIdx;
+      _focus.restTotalSec = Math.max(10, Number(seconds) || 60);
+      _focus.restEndTime = Date.now() + _focus.restTotalSec * 1000;
+      requestTimerWakeLock();
+      renderFocusMode();
+      _focus.restTimer = setInterval(() => {
+        if (!_focus.open || _focus.phase !== 'rest') {
+          stopFocusRestTimer();
+          return;
+        }
+        const rem = Math.max(0, Math.ceil((_focus.restEndTime - Date.now()) / 1000));
+        if (rem <= 0) {
+          skipFocusRest(true);
+        } else {
+          updateFocusRestDom();
+        }
+      }, 250);
+    }
+
+    function skipFocusRest(fromTimerEnd = false) {
+      stopFocusRestTimer();
+      if (fromTimerEnd) {
+        playTimerDoneAlert();
+        const nextStep = _focus.queue[_focus.pendingIndex];
+        if (nextStep) {
+          const nex = EX_MAP[nextStep.exId];
+          const w = getFocusLoadValue(nextStep.exId);
+          const wText = w !== '' && w > 0 ? `, com ${w} ${nex && nex.isIsometric ? 'segundos' : 'quilos'}` : '';
+          speakFocusText(`Inicie ${nex ? nex.name : 'o próximo exercício'}${wText}`);
+        }
+      }
+      _focus.phase = 'set';
+      renderFocusMode();
+    }
+
+    function completeFocusSet() {
+      const cur = _focus.queue[_focus.pendingIndex];
+      if (!cur) return;
+      if (!Array.isArray(state.activeWorkoutChecks[cur.uid])) {
+        state.activeWorkoutChecks[cur.uid] = Array(cur.totalSets).fill(false);
+      }
+      state.activeWorkoutChecks[cur.uid][cur.setIdx] = true;
+      saveState();
+      refreshFocusProgress();
+      unlockTimerAudio();
+
+      const nextIdx = findNextUncheckedIndex(_focus.pendingIndex + 1);
+      if (nextIdx === -1) {
+        stopFocusRestTimer();
+        _focus.phase = 'done';
+        playTimerDoneAlert();
+        speakFocusText('Treino concluído! Parabéns!');
+        renderFocusMode();
+        return;
+      }
+      startFocusRest(cur.restSec || 60, nextIdx);
+    }
+
+    function finishFocusWorkout() {
+      const code = _focus.workoutCode;
+      closeFocusMode();
+      if (code && typeof finishWorkout === 'function') finishWorkout(code);
+    }
+
+    function formatFocusClock(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    }
+
+    function updateFocusRestDom() {
+      const clock = document.getElementById('focus-rest-clock');
+      const bar = document.getElementById('focus-rest-bar');
+      if (!_focus.restEndTime) return;
+      const rem = Math.max(0, Math.ceil((_focus.restEndTime - Date.now()) / 1000));
+      if (clock) clock.textContent = formatFocusClock(rem);
+      if (bar && _focus.restTotalSec > 0) {
+        const pct = Math.min(100, Math.max(0, (rem / _focus.restTotalSec) * 100));
+        bar.style.width = `${pct}%`;
+      }
+    }
+
+    function renderFocusMode() {
+      const root = document.getElementById('focus-mode-overlay');
+      if (!root || !_focus.open) return;
+      const step = _focus.queue[_focus.pendingIndex];
+      const nextStep = _focus.queue[findNextUncheckedIndex(_focus.pendingIndex + 1)];
+      const progPct = _focus.totalSets ? Math.round((_focus.completedSets / _focus.totalSets) * 100) : 0;
+
+      const topBar = `
+        <div class="px-4 pt-4 pb-3 flex items-center justify-between gap-2 shrink-0">
+          <button type="button" onclick="closeFocusMode()" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 transition">
+            <i data-lucide="x" class="w-4 h-4"></i>
+            <span>Fechar</span>
+          </button>
+          <div class="text-center">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-white/60">Modo Foco · Treino ${_focus.workoutCode || ''}</div>
+            <div class="text-xs font-extrabold text-white">${_focus.completedSets}/${_focus.totalSets} séries · ${progPct}%</div>
+          </div>
+          <button type="button" onclick="toggleFocusVoice()" class="px-3 py-1.5 rounded-xl ${state.focusVoice ? 'bg-brand-500 text-white' : 'bg-white/10 text-white/75'} text-xs font-bold flex items-center gap-1 transition" title="Aviso por voz no fim do descanso">
+            <i data-lucide="${state.focusVoice ? 'volume-2' : 'volume-x'}" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div class="px-4 pb-2 shrink-0">
+          <div class="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
+            <div class="h-full bg-emerald-400 rounded-full transition-all duration-300" style="width:${progPct}%"></div>
+          </div>
+        </div>
+      `;
+
+      if (_focus.phase === 'done') {
+        root.className = 'fixed inset-0 z-[95] bg-slate-950 text-white flex flex-col select-none';
+        root.innerHTML = `${topBar}
+          <div class="flex-1 flex flex-col items-center justify-center px-6 text-center">
+            <div class="w-20 h-20 rounded-3xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center mb-5">
+              <i data-lucide="trophy" class="w-10 h-10 text-emerald-400"></i>
+            </div>
+            <h2 class="text-2xl font-extrabold">Treino concluído!</h2>
+            <p class="text-sm text-slate-300 mt-2">Todas as ${_focus.totalSets} séries marcadas. Toque abaixo para salvar no histórico.</p>
+          </div>
+          <div class="p-4 pb-6 shrink-0">
+            <button type="button" onclick="finishFocusWorkout()" class="w-full py-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 text-base font-black tracking-wide shadow-xl transition">
+              FINALIZAR E SALVAR TREINO
+            </button>
+          </div>`;
+        if (window.lucide) lucide.createIcons();
+        return;
+      }
+
+      if (_focus.phase === 'rest') {
+        const rem = _focus.restEndTime ? Math.max(0, Math.ceil((_focus.restEndTime - Date.now()) / 1000)) : 0;
+        const pctBar = _focus.restTotalSec > 0 ? Math.min(100, Math.max(0, (rem / _focus.restTotalSec) * 100)) : 0;
+        const nex = step ? EX_MAP[step.exId] : null;
+        const nw = step ? getFocusLoadValue(step.exId) : '';
+        const unit = nex && nex.isIsometric ? 's' : 'kg';
+        const loadPhrase = nw !== '' && nw > 0 ? `${nw} ${unit}` : 'Peso corporal / livre';
+        root.className = 'fixed inset-0 z-[95] bg-indigo-950 text-white flex flex-col select-none';
+        root.innerHTML = `${topBar}
+          <div class="flex-1 flex flex-col items-center justify-center px-6 text-center">
+            <div class="px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-200 text-[11px] font-extrabold uppercase tracking-wider mb-4">
+              Em descanso${step && step.pairLetter ? ` · Par ${step.pairLetter}` : ''}
+            </div>
+            <div id="focus-rest-clock" class="text-7xl font-black tabular-nums tracking-tight text-white">${formatFocusClock(rem)}</div>
+            <div class="mt-4 w-full max-w-xs h-2 bg-white/10 rounded-full overflow-hidden">
+              <div id="focus-rest-bar" class="h-full bg-amber-400 rounded-full transition-all duration-200" style="width:${pctBar}%"></div>
+            </div>
+            <div class="mt-5 flex items-center gap-3">
+              <button type="button" onclick="adjustFocusRest(-15)" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-extrabold">−15s</button>
+              <button type="button" onclick="adjustFocusRest(15)" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-extrabold">+15s</button>
+            </div>
+            ${nex ? `
+              <div class="mt-8 w-full max-w-sm rounded-2xl bg-white/10 border border-white/15 p-4 text-left">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-indigo-200">Próximo passo · Série ${step.setIdx + 1}/${step.totalSets}</div>
+                <div class="text-base font-extrabold text-white mt-1 leading-snug">${escapeHtml(nex.name)}</div>
+                <div class="text-sm font-bold text-amber-300 mt-1">${escapeHtml(loadPhrase)} · ${escapeHtml(step.reps)} ${nex.isIsometric ? 'seg' : 'reps'}</div>
+              </div>
+            ` : ''}
+          </div>
+          <div class="p-4 pb-6 shrink-0">
+            <button type="button" onclick="skipFocusRest(false)" class="w-full py-5 rounded-2xl bg-amber-400 hover:bg-amber-300 active:scale-[0.99] text-slate-950 text-base font-black tracking-wide shadow-xl transition">
+              PULAR DESCANSO · INICIAR SÉRIE
+            </button>
+          </div>`;
+        if (window.lucide) lucide.createIcons();
+        return;
+      }
+
+      // Phase: 'set'
+      const ex = step ? EX_MAP[step.exId] : null;
+      const unit = ex && ex.isIsometric ? 's' : 'kg';
+      const wVal = step ? getFocusLoadValue(step.exId) : '';
+      const loadStep = ex && ex.isIsometric ? 5 : 2;
+      const arrChecks = step ? (state.activeWorkoutChecks[step.uid] || []) : [];
+      const pills = step ? Array.from({ length: step.totalSets }, (_, idx) => {
+        const done = !!arrChecks[idx];
+        const curPill = idx === step.setIdx;
+        return `<div class="flex-1 py-1.5 rounded-xl text-center text-xs font-extrabold border ${
+          done ? 'bg-emerald-500/30 border-emerald-400/50 text-emerald-200'
+            : curPill ? 'bg-white text-slate-950 border-white shadow'
+            : 'bg-white/5 border-white/15 text-white/50'
+        }">S${idx + 1}</div>`;
+      }).join('') : '';
+
+      const afterLabel = nextStep && nextStep.exId !== step.exId && EX_MAP[nextStep.exId]
+        ? `Depois (${step.restSec}s): ${escapeHtml(EX_MAP[nextStep.exId].name)}`
+        : (step && step.setIdx + 1 < step.totalSets ? `Depois: descanso de ${step.restSec}s → S${step.setIdx + 2}` : 'Última série do treino!');
+
+      root.className = 'fixed inset-0 z-[95] bg-slate-950 text-white flex flex-col select-none';
+      root.innerHTML = `${topBar}
+        <div class="flex-1 flex flex-col justify-center px-5 gap-5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[11px] font-extrabold uppercase tracking-wider">Em execução</span>
+              ${step && step.pairRole ? `<span class="px-2.5 py-1 rounded-full bg-indigo-500/30 border border-indigo-300/40 text-indigo-100 text-[11px] font-extrabold">Par ${step.pairLetter} · ${step.pairRole}</span>` : ''}
+            </div>
+            ${ex ? `<button type="button" onclick="openShortsOverlay('${ex.id}')" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1"><i data-lucide="play-circle" class="w-4 h-4"></i>Vídeo</button>` : ''}
+          </div>
+          <div>
+            <div class="text-xs font-bold uppercase tracking-wider text-slate-400">${ex ? escapeHtml(ex.muscle + (ex.sub ? ' · ' + ex.sub : '')) : ''}</div>
+            <h2 class="text-2xl sm:text-3xl font-black text-white leading-tight mt-1">${ex ? escapeHtml(ex.name) : ''}</h2>
+            <p class="text-sm font-semibold text-emerald-300 mt-1.5">Série ${step ? step.setIdx + 1 : 1} de ${step ? step.totalSets : 1} · ${step ? escapeHtml(step.reps) : ''} ${ex && ex.isIsometric ? 'seg' : 'reps'} · RIR ${step ? escapeHtml(step.rir) : '1-2'}</p>
+          </div>
+          <div class="rounded-2xl bg-white/5 border border-white/15 p-4">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">${ex && ex.isIsometric ? 'Tempo alvo' : 'Carga atual'} (${unit})</div>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="adjustFocusWeight('${ex ? ex.id : ''}', -${loadStep})" class="w-12 h-12 rounded-xl bg-white/10 hover:bg-white/20 text-lg font-black">−</button>
+              <input type="number" step="0.5" min="0" inputmode="decimal" value="${wVal !== '' ? wVal : ''}" placeholder="0" onchange="setFocusWeightDirect('${ex ? ex.id : ''}', this.value)" class="flex-1 min-w-0 h-12 rounded-xl bg-slate-900 border border-white/20 text-center text-2xl font-black text-white focus:outline-none focus:border-emerald-400" />
+              <button type="button" onclick="adjustFocusWeight('${ex ? ex.id : ''}', ${loadStep})" class="w-12 h-12 rounded-xl bg-white/10 hover:bg-white/20 text-lg font-black">+</button>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">${pills}</div>
+          <div class="text-xs text-slate-400 text-center">${afterLabel}</div>
+        </div>
+        <div class="p-4 pb-6 shrink-0">
+          <button type="button" onclick="completeFocusSet()" class="w-full py-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 text-base font-black tracking-wide shadow-xl transition">
+            CONCLUIR SÉRIE · DESCANSAR
+          </button>
+        </div>`;
+      if (window.lucide) lucide.createIcons();
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && _focus.open) {
+        requestTimerWakeLock();
+        if (_focus.phase === 'rest') updateFocusRestDom();
+      }
     });
 
     window.addEventListener('DOMContentLoaded', () => {
