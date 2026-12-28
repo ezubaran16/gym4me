@@ -5172,6 +5172,10 @@ Pedido do usuário: ${text}`;
 
         <form onsubmit="applySetup(event)" class="space-y-4">
           <div>
+            <label class="text-xs font-bold text-slate-700 block mb-1.5">Seu nome (opcional · usado na voz do treino)</label>
+            <input type="text" name="userName" maxlength="40" placeholder="Ex.: Eduardo" value="${escapeHtml(state.userName || p.userName || '')}" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500" />
+          </div>
+          <div>
             <label class="text-xs font-bold text-slate-700 block mb-1.5">Dias por semana</label>
             <div class="grid grid-cols-5 gap-1.5">
               ${[2,3,4,5,6].map(d => `
@@ -5306,8 +5310,10 @@ Pedido do usuário: ${text}`;
         volumeMode: fd.get('volumeMode') || 'padrao',
         lumbarCare: fd.get('lumbarCare') === '1',
         gender: fd.get('gender') || 'homem',
-        emphasis: fd.get('emphasis') || 'equilibrado'
+        emphasis: fd.get('emphasis') || 'equilibrado',
+        userName: String(fd.get('userName') || '').trim()
       };
+      state.userName = profile.userName;
       const excludedIds = state.excludedExercises.map(x => x.id);
       const currentIds = (state.program && state.program.workouts)
         ? state.program.workouts.flatMap(w => (w.items || []).map(i => i.exerciseId))
@@ -6255,14 +6261,50 @@ Pedido do usuário: ${text}`;
       return last !== null && Number.isFinite(last) ? Number(last) : '';
     }
 
-    function speakFocusText(text) {
-      if (!state.focusVoice || !text) return;
+    const _ttsCache = new Map();
+    let _ttsAudioEl = null;
+
+    function getFocusUserName() {
+      const n = String(state.userName || (state.program && state.program.profile && state.program.profile.userName) || '').trim();
+      return n ? n.split(/\s+/)[0] : '';
+    }
+
+    function getFocusPreferredVoice() {
+      const gender = (state.program && state.program.profile && state.program.profile.gender) || (state.profile && state.profile.gender) || 'homem';
+      // Opposite-gender friendly coach voice: Mulher -> Puck (male), Homem -> Aoede (female)
+      return gender === 'mulher' ? 'Puck' : 'Aoede';
+    }
+
+    function pcm16Base64ToWavUrl(base64Str, sampleRate = 24000) {
+      const bin = atob(base64Str);
+      const pcmLen = bin.length;
+      const buf = new ArrayBuffer(44 + pcmLen);
+      const view = new DataView(buf);
+      const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + pcmLen, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, pcmLen, true);
+      for (let i = 0; i < pcmLen; i++) view.setUint8(44 + i, bin.charCodeAt(i));
+      return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+    }
+
+    function speakNativeFallback(text) {
       try {
         if (!('speechSynthesis' in window)) return;
         const ss = window.speechSynthesis;
         try { ss.resume(); } catch (_) {}
         try { ss.cancel(); } catch (_) {}
-        const fire = () => {
+        setTimeout(() => {
           const u = new SpeechSynthesisUtterance(text);
           u.lang = 'pt-BR';
           u.rate = 1.0;
@@ -6274,15 +6316,81 @@ Pedido do usuário: ${text}`;
           } catch (_) {}
           try { ss.resume(); } catch (_) {}
           ss.speak(u);
-        };
-        setTimeout(fire, 80);
+        }, 80);
       } catch (_) {}
+    }
+
+    async function speakFocusText(text) {
+      if (!state.focusVoice || !text) return;
+      try {
+        if (_ttsAudioEl) { _ttsAudioEl.pause(); _ttsAudioEl = null; }
+      } catch (_) {}
+
+      const key = String(state.apiKey || '').trim();
+      if (!key) {
+        speakNativeFallback(text);
+        return;
+      }
+
+      const voiceName = getFocusPreferredVoice();
+      const cacheKey = `${voiceName}|${text}`;
+      if (_ttsCache.has(cacheKey)) {
+        try {
+          _ttsAudioEl = new Audio(_ttsCache.get(cacheKey));
+          await _ttsAudioEl.play();
+          return;
+        } catch (_) {}
+      }
+
+      try {
+        const prompt = `Fale de forma natural, amigável e motivadora em português do Brasil, como um personal trainer acompanhando o treino: ${text}`;
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(key)}`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName }
+                }
+              }
+            }
+          })
+        });
+        if (!res.ok) throw new Error('TTS HTTP ' + res.status);
+        const data = await res.json();
+        const part = (((data.candidates || [])[0] || {}).content || {}).parts?.find(p => p.inlineData && p.inlineData.data);
+        if (!part) throw new Error('Sem áudio na resposta');
+        const mime = String(part.inlineData.mimeType || '').toLowerCase();
+        let audioUrl = '';
+        if (mime.includes('wav')) {
+          audioUrl = `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
+        } else {
+          const rateMatch = mime.match(/rate=(\d+)/);
+          const rate = rateMatch ? Number(rateMatch[1]) : 24000;
+          audioUrl = pcm16Base64ToWavUrl(part.inlineData.data, rate);
+        }
+        if (_ttsCache.size > 40) _ttsCache.clear();
+        _ttsCache.set(cacheKey, audioUrl);
+        _ttsAudioEl = new Audio(audioUrl);
+        await _ttsAudioEl.play();
+      } catch (_) {
+        speakNativeFallback(text);
+      }
     }
 
     function toggleFocusVoice() {
       state.focusVoice = !state.focusVoice;
       saveState();
-      if (state.focusVoice) speakFocusText('Aviso por voz ativado');
+      if (state.focusVoice) {
+        const name = getFocusUserName();
+        speakFocusText(name ? `Olá, ${name}! Aviso por voz ativado.` : 'Aviso por voz ativado.');
+      } else if (_ttsAudioEl) {
+        try { _ttsAudioEl.pause(); _ttsAudioEl = null; } catch (_) {}
+      }
       renderFocusMode();
     }
 
@@ -6517,7 +6625,7 @@ Pedido do usuário: ${text}`;
           const nex = EX_MAP[upNext.exId];
           const w = getFocusLoadValue(upNext.exId);
           const wText = w !== '' && w > 0 ? `, com ${w} ${nex.isIsometric ? 'segundos' : 'quilos'}` : '';
-          speakFocusText(`Descanse ${_focus.restTotalSec} segundos. Próximo: ${nex.name}${wText}`);
+          const _un = getFocusUserName(); speakFocusText(`${_un ? _un + ', d' : 'D'}escanse ${_focus.restTotalSec} segundos. Próximo: ${nex.name}${wText}`);
         }
       }
       renderFocusMode();
@@ -6543,7 +6651,7 @@ Pedido do usuário: ${text}`;
         const nex = EX_MAP[nextStep.exId];
         const w = getFocusLoadValue(nextStep.exId);
         const wText = w !== '' && w > 0 ? `, com ${w} ${nex && nex.isIsometric ? 'segundos' : 'quilos'}` : '';
-        speakFocusText(`Inicie ${nex ? nex.name : 'o próximo exercício'}${wText}`);
+        const _un = getFocusUserName(); speakFocusText(`${_un ? _un + ', i' : 'I'}nicie ${nex ? nex.name : 'o próximo exercício'}${wText}`);
       }
       _focus.phase = 'set';
       renderFocusMode();
@@ -6566,7 +6674,7 @@ Pedido do usuário: ${text}`;
         pauseActiveWorkoutClock(false);
         _focus.phase = 'done';
         playTimerDoneAlert();
-        speakFocusText('Treino concluído! Parabéns!');
+        const _un = getFocusUserName(); speakFocusText(_un ? `Parabéns, ${_un}! Treino concluído!` : 'Treino concluído! Parabéns!');
         renderFocusMode();
         return;
       }
@@ -6579,7 +6687,7 @@ Pedido do usuário: ${text}`;
           const nex = EX_MAP[nextStep.exId];
           const w = getFocusLoadValue(nextStep.exId);
           const wText = w !== '' && w > 0 ? `, com ${w} ${nex && nex.isIsometric ? 'segundos' : 'quilos'}` : '';
-          speakFocusText(`Agora: ${nex ? nex.name : 'próximo exercício'}${wText}`);
+          const _un = getFocusUserName(); speakFocusText(`${_un ? _un + ', a' : 'A'}gora: ${nex ? nex.name : 'próximo exercício'}${wText}`);
         }
         renderFocusMode();
         return;
