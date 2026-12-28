@@ -1242,12 +1242,13 @@
     if (!state.weights) state.weights = {};
     if (!state.activeWorkoutChecks) state.activeWorkoutChecks = {};
     if (!state.sessionOverrides || typeof state.sessionOverrides !== 'object') state.sessionOverrides = {};
-    const ALL_EQUIP_TAGS = ['peso_corporal', 'halteres', 'banco', 'barra', 'polia', 'barra_fixa', 'smith', 'maquinas'];
+    const ALL_EQUIP_TAGS = ['peso_corporal', 'halteres', 'banco', 'barra', 'barra_w', 'polia', 'barra_fixa', 'smith', 'maquinas'];
     const EQUIPMENT_TAGS = [
       { id: 'peso_corporal', label: 'Corpo / Colchonete' },
       { id: 'halteres', label: 'Halteres' },
       { id: 'banco', label: 'Banco' },
-      { id: 'barra', label: 'Barra / Anilha' },
+      { id: 'barra', label: 'Barra Reta / Anilha' },
+      { id: 'barra_w', label: 'Barra W' },
       { id: 'polia', label: 'Polia / Cabo' },
       { id: 'barra_fixa', label: 'Barra Fixa / Paralelas' },
       { id: 'smith', label: 'Smith' },
@@ -1295,6 +1296,11 @@
         { id: 'loc_hotel', name: 'Hotel / Viagem', tags: ['peso_corporal', 'halteres', 'banco'] }
       ];
     }
+    state.locations.forEach(l => {
+      if (Array.isArray(l.tags) && l.tags.length === 8 && !l.tags.includes('barra_w') && ['peso_corporal','halteres','banco','barra','polia','barra_fixa','smith','maquinas'].every(t => l.tags.includes(t))) {
+        l.tags.push('barra_w');
+      }
+    });
     if (!state.primaryLocationId || !state.locations.some(l => l.id === state.primaryLocationId)) {
       state.primaryLocationId = state.locations[0].id;
     }
@@ -1359,9 +1365,15 @@
       const w = (state.program?.workouts || []).find(x => x.code === u.workoutCode);
       const item = w?.items?.find(i => i.uid === u.uid);
       if (item) {
-        item.exerciseId = u.oldExId;
-        if (u.oldReps) item.reps = u.oldReps;
+        item.exerciseId = u.oldBaseExId || u.oldExId;
+        if (u.oldBaseReps || u.oldReps) item.reps = u.oldBaseReps || u.oldReps;
         delete state.activeWorkoutChecks[u.uid];
+      }
+      const ov = state.sessionOverrides && state.sessionOverrides[u.workoutCode];
+      const ovItem = ov && Array.isArray(ov.items) ? ov.items.find(i => i.uid === u.uid) : null;
+      if (ovItem && (u.oldOvExId || u.oldExId)) {
+        ovItem.exerciseId = u.oldOvExId || u.oldExId;
+        if (u.oldOvReps || u.oldReps) ovItem.reps = u.oldOvReps || u.oldReps;
       }
       if (u.addedToExcluded && u.oldExId) {
         state.excludedExercises = (state.excludedExercises || []).filter(e => e.id !== u.oldExId);
@@ -1901,6 +1913,7 @@
         if (/barra fixa|paralelas/.test(tok)) return 'barra_fixa';
         if (/smith/.test(tok)) return 'smith';
         if (/polia|cabo|crossover|corda/.test(tok)) return 'polia';
+        if (/barra w|barra ez/.test(tok)) return 'barra_w';
         if (/barra|rack|anilha|trap bar/.test(tok)) return 'barra';
         if (/máq|maq|leg press|hack|extensora|flexora|abdutora|adutora|peck|graviton/.test(tok)) return 'maquinas';
         return 'peso_corporal';
@@ -2096,7 +2109,7 @@
       });
     }
 
-    function extractVideoFramesToParts(file, frameCount = 5, maxDim = 960) {
+    function extractVideoFramesToParts(file, frameCount = 10, maxDim = 960) {
       return new Promise((resolve, reject) => {
         const url = URL.createObjectURL(file);
         const video = document.createElement('video');
@@ -2154,11 +2167,14 @@ Identifique quais equipamentos estão disponíveis usando SOMENTE as tags desta 
 - peso_corporal (espaço livre, colchonete, peso corporal, elástico)
 - halteres (halteres, kettlebell)
 - banco (banco reto, inclinado, declinado, step ou banco romano)
-- barra (barra reta, barra W, anilhas, rack ou barra T)
+- barra (barra reta, anilhas, rack ou barra T)
+- barra_w (barra W / EZ curvada — marque APENAS se vir claramente uma barra curvada!)
 - polia (polia, cabo, crossover, puxador)
 - barra_fixa (barra fixa ou paralelas livres)
 - smith (máquina smith)
 - maquinas (aparelhos guiados — se marcar maquinas, liste também quais máquinas específicas você realmente viu ou ouviu em "machines"!)
+
+ATENÇÃO para estações multifuncionais de condomínio/prédio: um único aparelho em torre costuma combinar polia/cabo + cadeira extensora (rolinho frontal) + puxada/voador. Inspecione todos os quadros com cuidado para não deixar passar "polia" ou "extensora"!
 
 Lista fechada de máquinas específicas para o campo "machines":
 - leg_press (Leg Press 45° ou horizontal)
@@ -2262,8 +2278,8 @@ Responda APENAS um JSON válido neste formato exato:
       try {
         _locAnalyzingId = locId;
         openLocationsModal();
-        const parts = await extractVideoFramesToParts(file, 5);
-        await analyzeLocationMediaWithGemini(locId, parts, 'vídeo (5 quadros)');
+        const parts = await extractVideoFramesToParts(file, 10);
+        await analyzeLocationMediaWithGemini(locId, parts, 'vídeo (10 quadros)');
       } catch (err) {
         _locAnalyzingId = null;
         showToast('Erro ao ler vídeo: ' + (err?.message || 'tente fotos'), 'error');
@@ -5202,12 +5218,15 @@ Pedido do usuário: ${text}`;
     }
 
     function openSwapModal(workoutCode, uid) {
-      const w = state.program.workouts.find(x => x.code === workoutCode);
-      const item = w?.items.find(i => i.uid === uid);
+      const baseW = state.program.workouts.find(x => x.code === workoutCode);
+      const w = baseW;
+      if (!baseW) return;
+      const { workout: effW } = getEffectiveWorkout(baseW);
+      const item = effW?.items.find(i => i.uid === uid) || baseW.items.find(i => i.uid === uid);
       if (!item) return;
       const current = EX_MAP[item.exerciseId];
       const excludedSet = new Set(state.excludedExercises.map(x => x.id));
-      const inWorkoutSet = new Set(w.items.map(i => i.exerciseId));
+      const inWorkoutSet = new Set((effW?.items || baseW.items).map(i => i.exerciseId));
 
       const pool = EXERCISES.filter(e =>
         e.muscle === current.muscle &&
@@ -5311,10 +5330,20 @@ Pedido do usuário: ${text}`;
       const reason = reasonEl ? reasonEl.value : 'variar';
       const w = state.program.workouts.find(x => x.code === workoutCode);
       const item = w?.items.find(i => i.uid === uid);
-      if (!item) return;
+      const ov = state.sessionOverrides && state.sessionOverrides[workoutCode];
+      const ovItem = ov && Array.isArray(ov.items) ? ov.items.find(i => i.uid === uid) : null;
+      if (!item && !ovItem) return;
 
-      const oldEx = EX_MAP[item.exerciseId];
+      const oldBaseExId = item ? item.exerciseId : null;
+      const oldBaseReps = item ? item.reps : null;
+      const oldOvExId = ovItem ? ovItem.exerciseId : null;
+      const oldOvReps = ovItem ? ovItem.reps : null;
+
+      // Displayed exercise takes precedence when a location/session override is active
+      const oldEx = EX_MAP[oldOvExId || oldBaseExId];
       const newEx = EX_MAP[newExId];
+      if (!newEx) return;
+      const newReps = getRepsScheme(state.program.profile.goal, newEx.stimulus, newEx);
 
       let addedToExcluded = false;
       if (reason === 'lesao' && oldEx) {
@@ -5332,14 +5361,24 @@ Pedido do usuário: ${text}`;
       state.lastSwapUndo = {
         workoutCode,
         uid,
-        oldExId: item.exerciseId,
-        oldReps: item.reps,
+        oldExId: oldOvExId || oldBaseExId,
+        oldReps: oldOvReps || oldBaseReps,
+        oldBaseExId,
+        oldBaseReps,
+        oldOvExId,
+        oldOvReps,
         newExId,
         addedToExcluded,
         ts: Date.now()
       };
-      item.exerciseId = newExId;
-      item.reps = getRepsScheme(state.program.profile.goal, newEx.stimulus, newEx);
+      if (item) {
+        item.exerciseId = newExId;
+        item.reps = newReps;
+      }
+      if (ovItem) {
+        ovItem.exerciseId = newExId;
+        ovItem.reps = newReps;
+      }
       delete state.activeWorkoutChecks[uid];
 
       saveState();
