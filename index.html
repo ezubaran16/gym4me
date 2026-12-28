@@ -2745,10 +2745,17 @@ Responda APENAS um JSON válido neste formato exato:
       const mesoBanner = mesoHoje.needsReview ? `
         <div class="bg-amber-50 border border-amber-300 rounded-2xl p-3 flex items-center justify-between gap-2 animate-in">
           <div class="min-w-0">
-            <div class="text-[11px] font-extrabold text-amber-800">Semana ${mesoHoje.currentWeek} de ${mesoHoje.targetWeeks} — Hora de revisar o ciclo</div>
-            <div class="text-[10px] text-amber-700 mt-0.5">Considere 1 semana leve (deload) ou gerar um novo programa.</div>
+            <div class="text-[11px] font-extrabold text-amber-800">Ciclo concluído — hora de revisar</div>
+            <div class="text-[10px] text-amber-700 mt-0.5">Você completou a meta do programa. Avalie um deload ou novo ciclo.</div>
           </div>
           <button onclick="openSetupModal(true)" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-amber-600 text-white text-[10px] font-bold">Revisar</button>
+        </div>
+      ` : mesoHoje.nearingDeload ? `
+        <div class="bg-sky-50 border border-sky-200 rounded-2xl p-3 flex items-center justify-between gap-2 animate-in">
+          <div class="min-w-0">
+            <div class="text-[11px] font-extrabold text-sky-900">Reta final do ciclo</div>
+            <div class="text-[10px] text-sky-700 mt-0.5">Faltam ${mesoHoje.remaining} ${mesoHoje.remaining === 1 ? 'treino' : 'treinos'} para o marco de revisão.</div>
+          </div>
         </div>
       ` : '';
 
@@ -4261,17 +4268,18 @@ Pedido do usuário: ${text}`;
     // =========================================================================
     // MESOCYCLE (8-WEEK REVIEW), PLATEAU DETECTION & REAL PROGRESS METRICS
     // =========================================================================
-    const MESOCYCLE_WEEKS = 8;
+    const MESOCYCLE_PASSES = 10;
     let selectedProgressExId = '';
 
     function getMesocycleInfo() {
-      const createdMs = state.program.createdAt ? new Date(state.program.createdAt).getTime() : Date.now();
-      const daysElapsed = Math.max(0, Math.floor((Date.now() - createdMs) / 86400000));
-      const currentWeek = Math.floor(daysElapsed / 7) + 1;
-      const pct = Math.min(100, Math.round((Math.min(currentWeek, MESOCYCLE_WEEKS) / MESOCYCLE_WEEKS) * 100));
-      const needsReview = currentWeek >= MESOCYCLE_WEEKS;
-      const nearingDeload = currentWeek >= 6 && currentWeek < MESOCYCLE_WEEKS;
-      return { daysElapsed, currentWeek, targetWeeks: MESOCYCLE_WEEKS, pct, needsReview, nearingDeload };
+      const workoutCount = (state.program && Array.isArray(state.program.workouts) && state.program.workouts.length) ? state.program.workouts.length : 1;
+      const targetWorkouts = workoutCount * MESOCYCLE_PASSES;
+      const completedWorkouts = (state.history || []).filter(h => !state.program?.id || h.programId === state.program.id).length;
+      const remaining = Math.max(0, targetWorkouts - completedWorkouts);
+      const pct = Math.min(100, Math.round((completedWorkouts / targetWorkouts) * 100));
+      const needsReview = completedWorkouts >= targetWorkouts;
+      const nearingDeload = !needsReview && completedWorkouts >= Math.ceil(targetWorkouts * 0.8);
+      return { workoutCount, completedWorkouts, targetWorkouts, remaining, pct, needsReview, nearingDeload };
     }
 
     function estimateE1RM(weight, repsStr) {
@@ -4444,13 +4452,13 @@ Pedido do usuário: ${text}`;
           <div class="flex items-start justify-between gap-2">
             <div>
               <div class="text-[10px] font-bold uppercase tracking-wider ${meso.needsReview ? 'text-amber-700' : 'text-brand-700'}">Ciclo atual (Mesociclo)</div>
-              <h3 class="text-sm font-extrabold text-slate-900 mt-0.5">Semana ${meso.currentWeek} de ${meso.targetWeeks}</h3>
+              <h3 class="text-sm font-extrabold text-slate-900 mt-0.5">${meso.completedWorkouts} de ${meso.targetWorkouts} treinos</h3>
               <p class="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
                 ${meso.needsReview
-                  ? 'Hora recomendada de revisar o programa ou fazer 1 semana leve (deload) antes de um novo ciclo.'
+                  ? 'Marco concluído! Hora recomendada de revisar o programa, fazer um deload leve ou gerar um novo ciclo.'
                   : meso.nearingDeload
-                  ? 'Reta final do ciclo — mantenha a técnica limpa e avalie se já vale planejar deload.'
-                  : 'Mantenha a mesma base por 6–12 semanas aplicando progressão dupla (carga ou repetições).'}
+                  ? `Reta final do ciclo (faltam ${meso.remaining} ${meso.remaining === 1 ? 'treino' : 'treinos'}) — mantenha técnica limpa e prepare a revisão.`
+                  : 'Mantenha a mesma base aplicando progressão dupla (reps antes de subir carga).'}
               </p>
             </div>
             <button onclick="openSetupModal(true)" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold">Revisar</button>
