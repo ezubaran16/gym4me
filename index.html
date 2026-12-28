@@ -1503,24 +1503,67 @@
       if (!workout || !workout.items) return { pairs, metaByUid };
       const used = new Set();
       const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+      const byCompoundAndSets = (a, b) => {
+        const ea = EX_MAP[a.exerciseId];
+        const eb = EX_MAP[b.exerciseId];
+        const ca = (ea && ea.stimulus === 'Composto') ? 1 : 0;
+        const cb = (eb && eb.stimulus === 'Composto') ? 1 : 0;
+        if (cb !== ca) return cb - ca;
+        return (Number(b.sets) || 0) - (Number(a.sets) || 0);
+      };
+      const addPair = (a, b) => {
+        used.add(a.uid);
+        used.add(b.uid);
+        const letter = letters[pairs.length % letters.length];
+        pairs.push({ letter, first: a, second: b });
+        metaByUid[a.uid] = { label: `Bi-set ${letter}1`, letter, order: 1 };
+        metaByUid[b.uid] = { label: `Bi-set ${letter}2`, letter, order: 2 };
+      };
+      const pickPartner = (a, pool) => {
+        const valid = pool.filter(it => {
+          if (used.has(it.uid) || it.uid === a.uid) return false;
+          if (HEAVY_AXIAL_IDS.has(a.exerciseId) && HEAVY_AXIAL_IDS.has(it.exerciseId)) return false;
+          return true;
+        });
+        if (!valid.length) return null;
+        return valid.find(it => (Number(it.sets) || 0) === (Number(a.sets) || 0)) || valid[0];
+      };
       for (const [m1, m2] of ANTAGONIST_PAIRS) {
-        const c1 = workout.items.filter(it => !used.has(it.uid) && EX_MAP[it.exerciseId] && EX_MAP[it.exerciseId].muscle === m1);
-        const c2 = workout.items.filter(it => !used.has(it.uid) && EX_MAP[it.exerciseId] && EX_MAP[it.exerciseId].muscle === m2);
+        const c1 = workout.items.filter(it => !used.has(it.uid) && EX_MAP[it.exerciseId] && EX_MAP[it.exerciseId].muscle === m1).sort(byCompoundAndSets);
+        const c2 = workout.items.filter(it => !used.has(it.uid) && EX_MAP[it.exerciseId] && EX_MAP[it.exerciseId].muscle === m2).sort(byCompoundAndSets);
         for (const a of c1) {
           if (used.has(a.uid)) continue;
-          const b = c2.find(it => {
-            if (used.has(it.uid)) return false;
-            if (HEAVY_AXIAL_IDS.has(a.exerciseId) && HEAVY_AXIAL_IDS.has(it.exerciseId)) return false;
-            return true;
-          });
+          const b = pickPartner(a, c2);
           if (!b) continue;
-          used.add(a.uid);
-          used.add(b.uid);
-          const letter = letters[pairs.length % letters.length];
-          pairs.push({ letter, first: a, second: b });
-          metaByUid[a.uid] = { label: `Bi-set ${letter}1`, letter, order: 1 };
-          metaByUid[b.uid] = { label: `Bi-set ${letter}2`, letter, order: 2 };
+          addPair(a, b);
         }
+      }
+      // Leftover accessory pairing: Ombros + Trapézio/Lombar (Costas), then distinct-sub Ombros
+      const leftShoulders = workout.items.filter(it => !used.has(it.uid) && EX_MAP[it.exerciseId] && EX_MAP[it.exerciseId].muscle === 'Ombros').sort(byCompoundAndSets);
+      const leftTrapOrLow = workout.items.filter(it => {
+        if (used.has(it.uid)) return false;
+        const ex = EX_MAP[it.exerciseId];
+        return ex && ex.muscle === 'Costas' && /trapézio|trapezio|lombar/i.test(ex.sub || '');
+      });
+      for (const s of leftShoulders) {
+        if (used.has(s.uid)) continue;
+        const t = pickPartner(s, leftTrapOrLow);
+        if (t) addPair(s, t);
+      }
+      const remShoulders = leftShoulders.filter(it => !used.has(it.uid));
+      for (const s of remShoulders) {
+        if (used.has(s.uid)) continue;
+        const es = EX_MAP[s.exerciseId];
+        const partner = remShoulders.find(it => {
+          if (used.has(it.uid) || it.uid === s.uid) return false;
+          const ei = EX_MAP[it.exerciseId];
+          return ei && es && ei.sub !== es.sub && (Number(it.sets) || 0) === (Number(s.sets) || 0);
+        }) || remShoulders.find(it => {
+          if (used.has(it.uid) || it.uid === s.uid) return false;
+          const ei = EX_MAP[it.exerciseId];
+          return ei && es && ei.sub !== es.sub;
+        });
+        if (partner) addPair(s, partner);
       }
       return { pairs, metaByUid };
     }
@@ -1987,6 +2030,18 @@
           nextItems.push({ ...it });
           continue;
         }
+        const usedSubsForMuscle = new Set(
+          origItems
+            .filter(other => other.uid !== it.uid && EX_MAP[other.exerciseId] && EX_MAP[other.exerciseId].muscle === ex.muscle)
+            .map(other => EX_MAP[other.exerciseId].sub)
+            .filter(Boolean)
+        );
+        nextItems.forEach(other => {
+          const oe = EX_MAP[other.exerciseId];
+          if (other.uid !== it.uid && oe && oe.muscle === ex.muscle && oe.sub) {
+            usedSubsForMuscle.add(oe.sub);
+          }
+        });
         const candidates = EXERCISES.filter(c =>
           c.muscle === ex.muscle &&
           !usedIds.has(c.id) &&
@@ -1997,6 +2052,7 @@
             let s = 0;
             if (c.stimulus === ex.stimulus) s += 30;
             if (c.sub === ex.sub) s += 12;
+            if (c.sub && usedSubsForMuscle.has(c.sub)) s -= 45;
             if (SHORT_IDS && SHORT_IDS[c.id]) s += 8;
             if (typeof NICHE_EXERCISE_IDS !== 'undefined' && NICHE_EXERCISE_IDS.has(c.id)) s -= 20;
             if (lumbarCare && hasLumbarWarning(c.id)) s -= 15;
