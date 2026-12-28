@@ -1253,6 +1253,41 @@
       { id: 'smith', label: 'Smith' },
       { id: 'maquinas', label: 'Máquinas' }
     ];
+    const MACHINE_TYPES = [
+      { id: 'leg_press', label: 'Leg Press' },
+      { id: 'extensora', label: 'Extensora' },
+      { id: 'flexora', label: 'Flexora' },
+      { id: 'adutora_abdutora', label: 'Adutora / Abdutora' },
+      { id: 'hack', label: 'Hack Squat' },
+      { id: 'peck_deck', label: 'Peck Deck / Voador' },
+      { id: 'supino_maquina', label: 'Supino Máquina' },
+      { id: 'desenvolvimento_maquina', label: 'Desenv. / Ombro Máq.' },
+      { id: 'remada_maquina', label: 'Remada Máquina' },
+      { id: 'puxada_maquina', label: 'Puxada / Graviton' },
+      { id: 'panturrilha_maquina', label: 'Panturrilha Máq.' },
+      { id: 'gluteo_maquina', label: 'Glúteo / Pélvica Máq.' },
+      { id: 'biceps_triceps_maquina', label: 'Scott / Tríceps Máq.' },
+      { id: 'abd_lombar_maquina', label: 'Abd / Lombar Máq.' }
+    ];
+    const ALL_MACHINE_IDS = MACHINE_TYPES.map(m => m.id);
+    const EXERCISE_MACHINE_MAP = {
+      leg_press_45: 'leg_press', leg_press_horiz: 'leg_press', leg_press_unilat: 'leg_press',
+      leg_press_alto: 'leg_press', sumo_leg_press: 'leg_press', pant_leg_press: 'leg_press',
+      cadeira_extensora: 'extensora', extensora_unilat: 'extensora',
+      mesa_flexora: 'flexora', cadeira_flexora: 'flexora', flexora_unilat: 'flexora',
+      flexora_em_pe: 'flexora', mesa_flex_drop: 'flexora',
+      cadeira_abdutora: 'adutora_abdutora', abducao_incl: 'adutora_abdutora', cadeira_adutora: 'adutora_abdutora',
+      agach_hack: 'hack', agach_goblet: 'hack',
+      peck_deck: 'peck_deck', crucifixo_inv_maq: 'peck_deck',
+      sup_maq_art: 'supino_maquina', sup_incl_maq: 'supino_maquina', sup_declinado_smith: 'supino_maquina',
+      desenv_maq: 'desenvolvimento_maquina', elev_lat_maq: 'desenvolvimento_maquina',
+      remada_apoiada: 'remada_maquina', remada_cavalinho: 'remada_maquina', remada_maq_neutra: 'remada_maquina',
+      puxada_articulada: 'puxada_maquina', barra_fixa_grav: 'puxada_maquina', paralelas_peito: 'puxada_maquina',
+      pant_em_pe: 'panturrilha_maquina', pant_sentado: 'panturrilha_maquina', pant_burrinho: 'panturrilha_maquina', pant_sent_unilat: 'panturrilha_maquina',
+      elevacao_pelvica: 'gluteo_maquina', coice_maq: 'gluteo_maquina',
+      rosca_scott: 'biceps_triceps_maquina', triceps_mergulho_maq: 'biceps_triceps_maquina',
+      abd_maq: 'abd_lombar_maquina', extensao_lombar_maq: 'abd_lombar_maquina'
+    };
     if (!Array.isArray(state.locations) || !state.locations.length) {
       state.locations = [
         { id: 'loc_principal', name: 'Academia Completa', tags: [...ALL_EQUIP_TAGS] },
@@ -1891,9 +1926,17 @@
       if (!ex) return false;
       if (!loc || !Array.isArray(loc.tags)) return true;
       const have = new Set(loc.tags);
-      if (have.size >= ALL_EQUIP_TAGS.length) return true;
+      const hasMachineRestriction = Array.isArray(loc.machines);
+      const haveMachines = hasMachineRestriction ? new Set(loc.machines) : null;
+      if (!hasMachineRestriction && have.size >= ALL_EQUIP_TAGS.length) return true;
       const alts = getExerciseEquipTags(ex);
-      return alts.some(reqSet => reqSet.every(t => have.has(t)));
+      const reqMachine = EXERCISE_MACHINE_MAP[ex.id] || null;
+      return alts.some(reqSet => reqSet.every(t => {
+        if (t !== 'maquinas') return have.has(t);
+        if (!have.has('maquinas')) return false;
+        if (hasMachineRestriction && reqMachine) return haveMachines.has(reqMachine);
+        return true;
+      }));
     }
 
     function getLocationById(id) {
@@ -2115,10 +2158,26 @@ Identifique quais equipamentos estão disponíveis usando SOMENTE as tags desta 
 - polia (polia, cabo, crossover, puxador)
 - barra_fixa (barra fixa ou paralelas livres)
 - smith (máquina smith)
-- maquinas (leg press, hack, cadeira extensora, flexora, abdutora, adutora, peck deck, graviton, máquinas guiadas)
+- maquinas (aparelhos guiados — se marcar maquinas, liste também quais máquinas específicas você realmente viu ou ouviu em "machines"!)
+
+Lista fechada de máquinas específicas para o campo "machines":
+- leg_press (Leg Press 45° ou horizontal)
+- extensora (Cadeira Extensora)
+- flexora (Cadeira ou Mesa Flexora)
+- adutora_abdutora (Cadeira Adutora ou Abdutora)
+- hack (Agachamento Hack Machine)
+- peck_deck (Peck Deck / Voador / Crucifixo Máquina)
+- supino_maquina (Supino Máquina / Chest Press)
+- desenvolvimento_maquina (Desenvolvimento ou Elevação Lateral Máquina)
+- remada_maquina (Remada Máquina / Cavalinho / Peito Apoiado)
+- puxada_maquina (Puxada Articulada / Graviton / Paralelas assistidas)
+- panturrilha_maquina (Panturrilha em pé ou sentado na máquina)
+- gluteo_maquina (Elevação Pélvica Máquina ou Coice Máquina)
+- biceps_triceps_maquina (Rosca Scott Máquina ou Tríceps Mergulho Máquina)
+- abd_lombar_maquina (Abdominal Máquina ou Extensão Lombar Máquina)
 
 Responda APENAS um JSON válido neste formato exato:
-{"tags":["peso_corporal","halteres"],"note":"Resumo curto em português do que identificou (ex.: halteres aparentam ir até ~20 kg)"}`;
+{"tags":["peso_corporal","halteres"],"machines":["leg_press","extensora"],"note":"Resumo curto em português do que identificou (incluindo máquinas vistas e o que não apareceu)"}`;
 
       const models = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
       const parts = [{ text: prompt }, ...mediaParts];
@@ -2161,10 +2220,22 @@ Responda APENAS um JSON válido neste formato exato:
       }
 
       const validTags = parsed.tags.filter(t => ALL_EQUIP_TAGS.includes(t));
+      const validMachines = Array.isArray(parsed.machines)
+        ? Array.from(new Set(parsed.machines.filter(m => ALL_MACHINE_IDS.includes(m))))
+        : null;
+      if (validMachines && validMachines.length && !validTags.includes('maquinas')) {
+        validTags.push('maquinas');
+      }
       loc.tags = validTags.length ? Array.from(new Set(validTags)) : ['peso_corporal'];
+      if (loc.tags.includes('maquinas') && validMachines !== null) {
+        loc.machines = validMachines;
+      } else if (!loc.tags.includes('maquinas')) {
+        delete loc.machines;
+      }
       loc.aiNote = String(parsed.note || '').trim();
       saveState();
-      showToast(`${loc.name}: ${loc.tags.length} tags atualizadas via ${sourceLabel}! Revise abaixo.`, 'success');
+      const machMsg = Array.isArray(loc.machines) ? ` · ${loc.machines.length} máq.` : '';
+      showToast(`${loc.name}: ${loc.tags.length} tags${machMsg} atualizadas via ${sourceLabel}! Revise abaixo.`, 'success');
       openLocationsModal();
     }
 
@@ -2281,6 +2352,25 @@ Responda APENAS um JSON válido neste formato exato:
               </div>
             </div>
             <div class="flex flex-wrap gap-1.5">${tagButtons}</div>
+            ${(loc.tags || []).includes('maquinas') ? (() => {
+              const restricted = Array.isArray(loc.machines);
+              const machSet = restricted ? new Set(loc.machines) : new Set(ALL_MACHINE_IDS);
+              const countLabel = restricted ? `${machSet.size}/${ALL_MACHINE_IDS.length} selecionadas` : 'Todas liberadas';
+              return `
+                <details class="bg-slate-50 rounded-xl border border-slate-200 px-2.5 py-1.5">
+                  <summary class="text-[10px] font-bold text-slate-600 cursor-pointer flex items-center justify-between list-none">
+                    <span>Máquinas específicas (${countLabel})</span>
+                    ${restricted ? `<button type="button" onclick="event.stopPropagation(); resetAllLocationMachines('${loc.id}')" class="text-[10px] font-bold text-brand-700 hover:underline">Liberar todas</button>` : '<span class="text-[10px] text-slate-400">Filtrar ▾</span>'}
+                  </summary>
+                  <div class="flex flex-wrap gap-1 mt-2">
+                    ${MACHINE_TYPES.map(m => {
+                      const on = machSet.has(m.id);
+                      return `<button type="button" onclick="toggleLocationMachine('${loc.id}', '${m.id}')" class="px-1.5 py-0.5 rounded-md text-[10px] font-semibold border transition ${on ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-400 border-slate-200'}">${m.label}</button>`;
+                    }).join('')}
+                  </div>
+                </details>
+              `;
+            })() : ''}
             <div class="grid grid-cols-3 gap-1.5 pt-0.5">
               <label class="cursor-pointer py-1.5 px-2 rounded-xl bg-slate-100 hover:bg-indigo-50 border border-slate-200 text-[10px] font-bold text-slate-700 hover:text-indigo-700 flex items-center justify-center gap-1 transition">
                 <i data-lucide="camera" class="w-3.5 h-3.5"></i>
@@ -2358,7 +2448,33 @@ Responda APENAS um JSON válido neste formato exato:
       } else {
         set.add(tagId);
       }
+      if (!set.has('maquinas')) delete loc.machines;
       loc.tags = Array.from(set);
+      saveState();
+      openLocationsModal();
+    }
+
+    function toggleLocationMachine(locId, machId) {
+      const loc = getLocationById(locId);
+      if (!loc) return;
+      if (!Array.isArray(loc.machines)) {
+        loc.machines = [...ALL_MACHINE_IDS];
+      }
+      const set = new Set(loc.machines);
+      if (set.has(machId)) set.delete(machId);
+      else set.add(machId);
+      loc.machines = Array.from(set);
+      if (loc.machines.length && !(loc.tags || []).includes('maquinas')) {
+        loc.tags = Array.from(new Set([...(loc.tags || []), 'maquinas']));
+      }
+      saveState();
+      openLocationsModal();
+    }
+
+    function resetAllLocationMachines(locId) {
+      const loc = getLocationById(locId);
+      if (!loc) return;
+      delete loc.machines;
       saveState();
       openLocationsModal();
     }
