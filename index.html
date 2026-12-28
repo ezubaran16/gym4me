@@ -6263,6 +6263,81 @@ Pedido do usuário: ${text}`;
 
     const _ttsCache = new Map();
     let _ttsAudioEl = null;
+    let _ttsAudioCtx = null;
+    let _ttsAudioSource = null;
+    let _ttsWarnedOnce = false;
+    let _ttsSeq = 0;
+    let _ttsNativeTimer = null;
+
+    function getFocusAudioContext() {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!_ttsAudioCtx) _ttsAudioCtx = new AC();
+      if (_ttsAudioCtx.state === 'suspended') {
+        try { _ttsAudioCtx.resume().catch(() => {}); } catch (_) {}
+      }
+      return _ttsAudioCtx;
+    }
+
+    function stopFocusSpeech() {
+      _ttsSeq++;
+      if (_ttsNativeTimer) {
+        clearTimeout(_ttsNativeTimer);
+        _ttsNativeTimer = null;
+      }
+      try {
+        if (_ttsAudioSource) {
+          _ttsAudioSource.onended = null;
+          _ttsAudioSource.stop();
+          _ttsAudioSource.disconnect();
+          _ttsAudioSource = null;
+        }
+      } catch (_) {}
+      try {
+        if (_ttsAudioEl) {
+          _ttsAudioEl.pause();
+          _ttsAudioEl.src = '';
+          _ttsAudioEl = null;
+        }
+      } catch (_) {}
+      try {
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      } catch (_) {}
+    }
+
+    async function playFocusAudioUrl(audioUrl, expectedSeq) {
+      if (expectedSeq !== _ttsSeq || !state.focusVoice) return;
+      try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (_) {}
+      // Prefer Web Audio API so Android Chrome is more likely to mix over background music
+      try {
+        const ctx = getFocusAudioContext();
+        if (ctx) {
+          if (ctx.state === 'suspended') {
+            try { await ctx.resume(); } catch (_) {}
+          }
+          const resp = await fetch(audioUrl);
+          const arrBuf = await resp.arrayBuffer();
+          if (expectedSeq !== _ttsSeq || !state.focusVoice) return;
+          const decoded = await ctx.decodeAudioData(arrBuf.slice(0));
+          if (expectedSeq !== _ttsSeq || !state.focusVoice) return;
+          const srcNode = ctx.createBufferSource();
+          srcNode.buffer = decoded;
+          srcNode.connect(ctx.destination);
+          _ttsAudioSource = srcNode;
+          srcNode.onended = () => {
+            if (_ttsAudioSource === srcNode) _ttsAudioSource = null;
+          };
+          srcNode.start(0);
+          return;
+        }
+      } catch (_) {
+        if (expectedSeq !== _ttsSeq || !state.focusVoice) return;
+      }
+      // Fallback to HTMLAudioElement if Web Audio API fails
+      const el = new Audio(audioUrl);
+      _ttsAudioEl = el;
+      await el.play();
+    }
 
     function getFocusUserName() {
       const n = String(state.userName || (state.program && state.program.profile && state.program.profile.userName) || '').trim();
@@ -6298,13 +6373,17 @@ Pedido do usuário: ${text}`;
       return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
     }
 
-    function speakNativeFallback(text) {
+    function speakNativeFallback(text, expectedSeq) {
       try {
         if (!('speechSynthesis' in window)) return;
         const ss = window.speechSynthesis;
+        if (_ttsNativeTimer) { clearTimeout(_ttsNativeTimer); _ttsNativeTimer = null; }
         try { ss.resume(); } catch (_) {}
         try { ss.cancel(); } catch (_) {}
-        setTimeout(() => {
+        _ttsNativeTimer = setTimeout(() => {
+          _ttsNativeTimer = null;
+          if (expectedSeq !== undefined && expectedSeq !== _ttsSeq) return;
+          if (!state.focusVoice) return;
           const u = new SpeechSynthesisUtterance(text);
           u.lang = 'pt-BR';
           u.rate = 1.0;
@@ -6322,13 +6401,12 @@ Pedido do usuário: ${text}`;
 
     async function speakFocusText(text) {
       if (!state.focusVoice || !text) return;
-      try {
-        if (_ttsAudioEl) { _ttsAudioEl.pause(); _ttsAudioEl = null; }
-      } catch (_) {}
+      stopFocusSpeech();
+      const mySeq = _ttsSeq;
 
       const key = String(state.apiKey || '').trim();
       if (!key) {
-        speakNativeFallback(text);
+        speakNativeFallback(text, mySeq);
         return;
       }
 
@@ -6336,60 +6414,101 @@ Pedido do usuário: ${text}`;
       const cacheKey = `${voiceName}|${text}`;
       if (_ttsCache.has(cacheKey)) {
         try {
-          _ttsAudioEl = new Audio(_ttsCache.get(cacheKey));
-          await _ttsAudioEl.play();
+          await playFocusAudioUrl(_ttsCache.get(cacheKey), mySeq);
           return;
-        } catch (_) {}
+        } catch (_) {
+          if (mySeq !== _ttsSeq || !state.focusVoice) return;
+          try { if (_ttsAudioEl) { _ttsAudioEl.pause(); _ttsAudioEl = null; } } catch (_) {}
+          speakNativeFallback(text, mySeq);
+          return;
+        }
       }
 
       try {
-        const prompt = `Fale de forma natural, amigável e motivadora em português do Brasil, como um personal trainer acompanhando o treino: ${text}`;
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(key)}`;
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: {
-              responseModalities: ['AUDIO'],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName }
+        const audioUrl = await fetchGeminiTtsUrl(text, voiceName, key);
+        if (mySeq !== _ttsSeq || !state.focusVoice) return;
+        await playFocusAudioUrl(audioUrl, mySeq);
+      } catch (err) {
+        if (mySeq !== _ttsSeq || !state.focusVoice) return;
+        if (!_ttsWarnedOnce) {
+          _ttsWarnedOnce = true;
+          const msg = err && err.message ? err.message : 'erro de rede/cota';
+          showToast(`Voz natural indisponível (${msg}) — usando voz do celular.`, 'warning');
+        }
+        speakNativeFallback(text, mySeq);
+      }
+    }
+
+    async function fetchGeminiTtsUrl(text, voiceName, key) {
+      const cacheKey = `${voiceName}|${text}`;
+      if (_ttsCache.has(cacheKey)) return _ttsCache.get(cacheKey);
+      const prompt = `Fale de forma natural, amigável e motivadora em português do Brasil, como um personal trainer acompanhando o treino: ${text}`;
+      const models = ['gemini-2.5-flash-preview-tts', 'gemini-2.5-flash-tts'];
+      let lastErr = null;
+      for (const model of models) {
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName }
+                  }
                 }
               }
-            }
-          })
-        });
-        if (!res.ok) throw new Error('TTS HTTP ' + res.status);
-        const data = await res.json();
-        const part = (((data.candidates || [])[0] || {}).content || {}).parts?.find(p => p.inlineData && p.inlineData.data);
-        if (!part) throw new Error('Sem áudio na resposta');
-        const mime = String(part.inlineData.mimeType || '').toLowerCase();
-        let audioUrl = '';
-        if (mime.includes('wav')) {
-          audioUrl = `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
-        } else {
-          const rateMatch = mime.match(/rate=(\d+)/);
-          const rate = rateMatch ? Number(rateMatch[1]) : 24000;
-          audioUrl = pcm16Base64ToWavUrl(part.inlineData.data, rate);
+            })
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          const part = (((data.candidates || [])[0] || {}).content || {}).parts?.find(p => p.inlineData && p.inlineData.data);
+          if (!part) throw new Error('Sem áudio');
+          const mime = String(part.inlineData.mimeType || '').toLowerCase();
+          let audioUrl = '';
+          if (mime.includes('wav')) {
+            audioUrl = `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
+          } else {
+            const rateMatch = mime.match(/rate=(\d+)/);
+            const rate = rateMatch ? Number(rateMatch[1]) : 24000;
+            audioUrl = pcm16Base64ToWavUrl(part.inlineData.data, rate);
+          }
+          if (_ttsCache.size > 40) _ttsCache.clear();
+          _ttsCache.set(cacheKey, audioUrl);
+          return audioUrl;
+        } catch (e) {
+          lastErr = e;
         }
-        if (_ttsCache.size > 40) _ttsCache.clear();
-        _ttsCache.set(cacheKey, audioUrl);
-        _ttsAudioEl = new Audio(audioUrl);
-        await _ttsAudioEl.play();
-      } catch (_) {
-        speakNativeFallback(text);
       }
+      throw lastErr || new Error('TTS falhou');
+    }
+
+    function prefetchFocusNextVoice(nextIdx) {
+      if (!state.focusVoice) return;
+      const key = String(state.apiKey || '').trim();
+      if (!key) return;
+      const nextStep = _focus.queue[nextIdx];
+      if (!nextStep || !EX_MAP[nextStep.exId]) return;
+      const nex = EX_MAP[nextStep.exId];
+      const w = getFocusLoadValue(nextStep.exId);
+      const wText = w !== '' && w > 0 ? `, com ${w} ${nex.isIsometric ? 'segundos' : 'quilos'}` : '';
+      const _un = getFocusUserName();
+      const text = `${_un ? _un + ', i' : 'I'}nicie ${nex.name}${wText}`;
+      fetchGeminiTtsUrl(text, getFocusPreferredVoice(), key).catch(() => {});
     }
 
     function toggleFocusVoice() {
       state.focusVoice = !state.focusVoice;
       saveState();
       if (state.focusVoice) {
-        const name = getFocusUserName();
-        speakFocusText(name ? `Olá, ${name}! Aviso por voz ativado.` : 'Aviso por voz ativado.');
-      } else if (_ttsAudioEl) {
-        try { _ttsAudioEl.pause(); _ttsAudioEl = null; } catch (_) {}
+        _ttsWarnedOnce = false;
+        try { getFocusAudioContext(); } catch (_) {}
+        speakFocusText('Aviso por voz ativado.');
+      } else {
+        stopFocusSpeech();
       }
       renderFocusMode();
     }
@@ -6620,13 +6739,8 @@ Pedido do usuário: ${text}`;
       _focus.restEndTime = Date.now() + _focus.restTotalSec * 1000;
       requestTimerWakeLock();
       if (!silentResume) {
-        const upNext = _focus.queue[nextIdx];
-        if (upNext && EX_MAP[upNext.exId]) {
-          const nex = EX_MAP[upNext.exId];
-          const w = getFocusLoadValue(upNext.exId);
-          const wText = w !== '' && w > 0 ? `, com ${w} ${nex.isIsometric ? 'segundos' : 'quilos'}` : '';
-          const _un = getFocusUserName(); speakFocusText(`${_un ? _un + ', d' : 'D'}escanse ${_focus.restTotalSec} segundos. Próximo: ${nex.name}${wText}`);
-        }
+        // Save TTS quota & avoid robotic fallback: silently prefetch the next exercise announcement during rest
+        prefetchFocusNextVoice(nextIdx);
       }
       renderFocusMode();
       _focus.restTimer = setInterval(() => {
