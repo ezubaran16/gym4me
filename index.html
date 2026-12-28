@@ -3025,7 +3025,6 @@ Responda APENAS um JSON válido neste formato exato:
           ${swapUndoBanner}
           ${sessionOverrideBanner}
           ${mesoBanner}
-          ${lumbarDisclaimerBanner()}
           ${longHint}
           <!-- Workout Header Card -->
           <div class="bg-slate-900 text-white rounded-2xl p-4 shadow-sm">
@@ -3059,10 +3058,14 @@ Responda APENAS um JSON válido neste formato exato:
               </select>
               <button type="button" onclick="openLocationsModal()" class="shrink-0 px-2 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-[10px] font-bold text-slate-200 transition">Gerenciar</button>
             </div>
-            <button type="button" onclick="openFocusMode()" class="mt-3 w-full py-2.5 px-3.5 rounded-xl bg-brand-600 hover:bg-brand-500 active:scale-[0.99] text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-lg shadow-brand-900/30 transition">
-              <i data-lucide="play" class="w-4 h-4 fill-current"></i>
-              <span>Iniciar Modo Foco (botão único)</span>
-            </button>
+            ${(() => {
+              const hasProgress = checkedSets > 0 || (state.activeWorkoutTimer && state.activeWorkoutTimer.workoutCode === workout.code && (state.activeWorkoutTimer.elapsedMs > 0 || state.activeWorkoutTimer.runningSince));
+              const realMinBtn = typeof getActiveWorkoutElapsedMin === 'function' ? getActiveWorkoutElapsedMin(workout.code) : 0;
+              return `<button type="button" onclick="openFocusMode()" class="mt-3 w-full py-3.5 px-4 rounded-2xl ${hasProgress ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-amber-900/30' : 'bg-emerald-400 hover:bg-emerald-300 text-slate-950 shadow-emerald-900/30'} active:scale-[0.99] text-sm font-black tracking-wide flex items-center justify-center gap-2 shadow-lg transition">
+                <i data-lucide="play" class="w-4 h-4 fill-current"></i>
+                <span>${hasProgress ? `RETOMAR TREINO (${checkedSets}/${totalSets}${realMinBtn > 0 ? ` · ${realMinBtn} min` : ''})` : 'INICIAR TREINO'}</span>
+              </button>`;
+            })()}
             ${bisetInfo.pairs.length ? `
               <button type="button" onclick="toggleBisetMode()" class="mt-3 w-full py-2 px-3 rounded-xl border text-[11px] font-bold flex items-center justify-between transition ${
                 bisetOn
@@ -3230,12 +3233,20 @@ Responda APENAS um JSON válido neste formato exato:
       });
 
       const usedLoc = getActiveTodayLocation(workout.code);
+      const realDurationMin = typeof getActiveWorkoutElapsedMin === 'function' ? getActiveWorkoutElapsedMin(workout.code) : 0;
+      if (typeof recordTrainingInsights === 'function') {
+        recordTrainingInsights(workout, realDurationMin, setsCompleted);
+      }
+      if (state.activeWorkoutTimer && state.activeWorkoutTimer.workoutCode === workout.code) {
+        state.activeWorkoutTimer = null;
+      }
       state.history.unshift({
         id: 'log_' + Date.now(),
         date: new Date().toISOString(),
         code: workout.code,
         title: workout.title,
         locationName: usedLoc ? usedLoc.name : '',
+        durationMin: realDurationMin > 0 ? realDurationMin : null,
         programId: state.program.id,
         totalVolume: Math.round(totalVolume),
         setsCompleted,
@@ -3550,6 +3561,7 @@ Responda APENAS um JSON válido neste formato exato:
 
       return `
         <div class="space-y-4">
+          ${lumbarDisclaimerBanner()}
           <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
             <div class="flex items-start justify-between gap-3">
               <div>
@@ -4316,7 +4328,7 @@ Responda APENAS um JSON válido neste formato exato:
       }).filter(Boolean).join('; ');
       const memText = (state.coachMemory && state.coachMemory.length) ? state.coachMemory.join(' | ') : 'nenhuma';
       const fbItems = Object.entries(state.exerciseFeedback || {}).slice(0, 12).map(([id, v]) => `${EX_MAP[id]?.name || id}:${v.status}`).join(', ');
-      const contextSummary = `Treino ativo ${activeWorkout.code} (${activeWorkout.title}), tempo estimado ~${estimateWorkoutMinutes(activeWorkout, !!state.bisetMode)} min. Itens: ${exList}. Perfil: ${state.program.profile.level}, ${state.program.profile.goal}, ${state.program.profile.days}x/sem, alerta lombar: ${state.program.profile?.lumbarCare ? 'sim' : 'não'}. Preferências salvas: ${memText}. Feedback de tolerância: ${fbItems || 'nenhum'}.`;
+      const contextSummary = `Treino ativo ${activeWorkout.code} (${activeWorkout.title}), tempo estimado ~${estimateWorkoutMinutes(activeWorkout, !!state.bisetMode)} min. Itens: ${exList}. Perfil: ${state.program.profile.level}, ${state.program.profile.goal}, ${state.program.profile.days}x/sem, alerta lombar: ${state.program.profile?.lumbarCare ? 'sim' : 'não'}. Preferências salvas: ${memText}. Feedback de tolerância: ${fbItems || 'nenhum'}. ${typeof getTrainingInsightsSummary === 'function' ? getTrainingInsightsSummary() : ''}`;
 
       const systemPrompt = `Você é o Coach IA do Gym4Me. Você NUNCA monta treino livre fora do app — você apenas traduz o pedido do usuário em JSON estruturado para o motor determinístico do app executar com segurança.
 Responda APENAS um objeto JSON válido com este formato:
@@ -5105,7 +5117,14 @@ Pedido do usuário: ${text}`;
     // =========================================================================
     // MODALS: Setup/Rebuild, Swap (3 reasons), Add Exercise
     // =========================================================================
+    let _modalHistoryPushed = false;
     function showModal(innerHtml) {
+      try {
+        if (!_modalHistoryPushed && window.history && window.history.pushState) {
+          window.history.pushState({ gym4meOverlay: 'modal' }, '');
+          _modalHistoryPushed = true;
+        }
+      } catch (_) {}
       document.getElementById('modal-root').innerHTML = `
         <div class="fixed inset-0 z-[80] bg-slate-950/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-3" onclick="if(event.target===this)closeModal()">
           <div class="w-full max-w-md bg-white rounded-3xl p-5 shadow-2xl max-h-[88vh] overflow-y-auto animate-in">
@@ -5116,9 +5135,26 @@ Pedido do usuário: ${text}`;
       lucide.createIcons();
     }
 
-    function closeModal() {
+    function closeModal(fromPopState = false) {
       document.getElementById('modal-root').innerHTML = '';
+      if (!fromPopState && _modalHistoryPushed) {
+        _modalHistoryPushed = false;
+        try { window.history.back(); } catch (_) {}
+      } else {
+        _modalHistoryPushed = false;
+      }
     }
+
+    window.addEventListener('popstate', () => {
+      const mRoot = document.getElementById('modal-root');
+      if (mRoot && mRoot.innerHTML.trim()) {
+        closeModal(true);
+        return;
+      }
+      if (typeof _focus !== 'undefined' && _focus.open) {
+        closeFocusMode(true);
+      }
+    });
 
     function openSetupModal(isRebuild) {
       const p = state.program.profile;
@@ -5247,9 +5283,14 @@ Pedido do usuário: ${text}`;
             </span>
           </label>
 
-          <button type="submit" class="w-full py-3.5 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-sm shadow-md">
-            ${isRebuild ? 'Gerar Novo Programa (preservar histórico)' : 'Aplicar e Gerar Programa'}
-          </button>
+          <div class="flex items-center gap-2 pt-1">
+            <button type="button" onclick="closeModal()" class="w-1/3 py-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs">
+              Voltar
+            </button>
+            <button type="submit" class="flex-1 py-3.5 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs shadow-md">
+              ${isRebuild ? 'Gerar Novo Programa' : 'Aplicar e Gerar'}
+            </button>
+          </div>
         </form>
       `);
     }
@@ -6077,19 +6118,133 @@ Pedido do usuário: ${text}`;
     });
 
     // =========================================================================
-    // FOCUS MODE (Garmin-style single button execution + Wake Lock + Voice)
+    // TRAINING INSIGHTS (local pace & equipment preference learning)
+    // =========================================================================
+    function ensureTrainingInsights() {
+      if (!state.trainingInsights || typeof state.trainingInsights !== 'object') {
+        state.trainingInsights = { sessions: 0, totalMin: 0, totalSets: 0, equipCounts: {} };
+      }
+      if (!state.trainingInsights.equipCounts || typeof state.trainingInsights.equipCounts !== 'object') {
+        state.trainingInsights.equipCounts = {};
+      }
+      return state.trainingInsights;
+    }
+
+    function recordTrainingInsights(workout, durationMin, setsCompleted) {
+      const ins = ensureTrainingInsights();
+      if (durationMin > 0 && durationMin < 240) {
+        ins.sessions = (ins.sessions || 0) + 1;
+        ins.totalMin = (ins.totalMin || 0) + durationMin;
+        ins.totalSets = (ins.totalSets || 0) + (setsCompleted || 0);
+      }
+      for (const it of (workout && workout.items || [])) {
+        const ex = EX_MAP[it.exerciseId];
+        if (!ex) continue;
+        const tags = (typeof getExerciseEquipTags === 'function' ? getExerciseEquipTags(ex).flat() : []);
+        for (const t of new Set(tags)) {
+          ins.equipCounts[t] = (ins.equipCounts[t] || 0) + 1;
+        }
+      }
+      saveState();
+    }
+
+    function getTrainingInsightsSummary() {
+      const ins = state.trainingInsights;
+      if (!ins || !ins.sessions) return '';
+      const avgMin = Math.round(ins.totalMin / ins.sessions);
+      const topEquip = Object.entries(ins.equipCounts || {})
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([k]) => k)
+        .join(', ');
+      return `Hábitos reais (${ins.sessions} treino(s)): duração média ~${avgMin} min${topEquip ? `, equipamentos mais usados: ${topEquip}` : ''}.`;
+    }
+
+    function getActiveWorkoutElapsedMs(code) {
+      const t = state.activeWorkoutTimer;
+      if (!t || (code && t.workoutCode !== code)) return 0;
+      const base = Number(t.elapsedMs) || 0;
+      if (t.runningSince) return base + Math.max(0, Date.now() - Number(t.runningSince));
+      return base;
+    }
+
+    function getActiveWorkoutElapsedMin(code) {
+      return Math.round(getActiveWorkoutElapsedMs(code) / 60000);
+    }
+
+    function startActiveWorkoutClock(code) {
+      if (!state.activeWorkoutTimer || state.activeWorkoutTimer.workoutCode !== code) {
+        state.activeWorkoutTimer = { workoutCode: code, elapsedMs: 0, runningSince: Date.now(), paused: false };
+      } else if (!state.activeWorkoutTimer.runningSince) {
+        state.activeWorkoutTimer.paused = false;
+        state.activeWorkoutTimer.runningSince = Date.now();
+      }
+      saveState();
+    }
+
+    function pauseActiveWorkoutClock(isManualPause = false) {
+      const t = state.activeWorkoutTimer;
+      if (!t) return;
+      if (t.runningSince) {
+        t.elapsedMs = (Number(t.elapsedMs) || 0) + Math.max(0, Date.now() - Number(t.runningSince));
+        t.runningSince = null;
+      }
+      if (isManualPause) t.paused = true;
+      saveState();
+    }
+
+    function applySmartVolumeBump(code) {
+      const w = state.program && state.program.workouts ? state.program.workouts.find(x => x.code === code) : null;
+      if (!w || !Array.isArray(w.items) || !w.items.length) return [];
+      const sorted = [...w.items]
+        .filter(it => (Number(it.sets) || 0) < 4)
+        .sort((a, b) => (Number(a.sets) || 0) - (Number(b.sets) || 0));
+      const targets = sorted.slice(0, Math.min(3, sorted.length));
+      const bumpedNames = [];
+      for (const it of targets) {
+        it.sets = Math.min(4, (Number(it.sets) || 2) + 1);
+        const ex = EX_MAP[it.exerciseId];
+        bumpedNames.push(ex ? ex.name : it.exerciseId);
+      }
+      saveState();
+      return bumpedNames;
+    }
+
+    function acceptFocusVolumeBump() {
+      const code = _focus.workoutCode;
+      const names = applySmartVolumeBump(code);
+      if (names.length) {
+        showToast(`+1 série adicionada para o próximo Treino ${code}: ${names.join(', ')}`, 'success');
+      }
+      _focus.bumpHandled = true;
+      renderFocusMode();
+    }
+
+    function declineFocusVolumeBump() {
+      _focus.bumpHandled = true;
+      renderFocusMode();
+    }
+
+    // =========================================================================
+    // FOCUS MODE (Garmin-style single button + Pause + Distinct Bi-set Theme)
     // =========================================================================
     const _focus = {
       open: false,
       workoutCode: null,
-      phase: 'set', // 'set' | 'rest' | 'done'
+      phase: 'set', // 'set' | 'rest' | 'done' | 'paused'
+      prevPhase: 'set',
       queue: [],
       completedSets: 0,
       totalSets: 0,
       restEndTime: null,
       restTotalSec: 0,
+      restRemainingPausedSec: 0,
       restTimer: null,
-      pendingIndex: 0
+      clockTimer: null,
+      pendingIndex: 0,
+      estMinutes: 0,
+      bumpHandled: false,
+      historyPushed: false
     };
 
     function getFocusLoadValue(exId) {
@@ -6218,6 +6373,26 @@ Pedido do usuário: ${text}`;
       _focus.restEndTime = null;
     }
 
+    function startFocusClockTicker() {
+      if (_focus.clockTimer) clearInterval(_focus.clockTimer);
+      _focus.clockTimer = setInterval(() => {
+        if (!_focus.open) {
+          clearInterval(_focus.clockTimer);
+          _focus.clockTimer = null;
+          return;
+        }
+        const el = document.getElementById('focus-elapsed-clock');
+        if (el) el.textContent = formatFocusClock(Math.floor(getActiveWorkoutElapsedMs(_focus.workoutCode) / 1000));
+      }, 1000);
+    }
+
+    function stopFocusClockTicker() {
+      if (_focus.clockTimer) {
+        clearInterval(_focus.clockTimer);
+        _focus.clockTimer = null;
+      }
+    }
+
     function openFocusMode() {
       const baseW = getNextPendingWorkout();
       if (!baseW) return;
@@ -6231,31 +6406,76 @@ Pedido do usuário: ${text}`;
       _focus.open = true;
       _focus.workoutCode = workout.code;
       _focus.queue = buildFocusQueue(workout, bisetOn, bisetInfo);
+      _focus.estMinutes = typeof estimateWorkoutMinutes === 'function' ? estimateWorkoutMinutes(workout, bisetOn) : 0;
+      _focus.bumpHandled = false;
       refreshFocusProgress();
       const nextIdx = findNextUncheckedIndex(0);
       if (nextIdx === -1) {
         _focus.phase = 'done';
         _focus.pendingIndex = 0;
+        pauseActiveWorkoutClock(false);
       } else {
         _focus.phase = 'set';
         _focus.pendingIndex = nextIdx;
+        startActiveWorkoutClock(workout.code);
       }
       stopFocusRestTimer();
+      startFocusClockTicker();
+      try {
+        if (!_focus.historyPushed && window.history && window.history.pushState) {
+          window.history.pushState({ gym4meOverlay: 'focus' }, '');
+          _focus.historyPushed = true;
+        }
+      } catch (_) {}
       const el = document.getElementById('focus-mode-overlay');
       if (el) el.classList.remove('hidden');
       renderFocusMode();
     }
 
-    function closeFocusMode() {
+    function closeFocusMode(fromPopState = false) {
+      pauseActiveWorkoutClock(false);
       _focus.open = false;
       stopFocusRestTimer();
+      stopFocusClockTicker();
       releaseTimerWakeLock();
       const el = document.getElementById('focus-mode-overlay');
       if (el) {
         el.classList.add('hidden');
         el.innerHTML = '';
       }
+      if (!fromPopState && _focus.historyPushed) {
+        _focus.historyPushed = false;
+        try { window.history.back(); } catch (_) {}
+      } else {
+        _focus.historyPushed = false;
+      }
       render();
+    }
+
+    function toggleFocusPause() {
+      if (!_focus.open) return;
+      if (_focus.phase === 'paused') {
+        startActiveWorkoutClock(_focus.workoutCode);
+        requestTimerWakeLock();
+        if (_focus.prevPhase === 'rest' && _focus.restRemainingPausedSec > 0) {
+          startFocusRest(_focus.restRemainingPausedSec, _focus.pendingIndex, true);
+        } else {
+          _focus.phase = 'set';
+          renderFocusMode();
+        }
+        return;
+      }
+      _focus.prevPhase = _focus.phase;
+      if (_focus.phase === 'rest' && _focus.restEndTime) {
+        _focus.restRemainingPausedSec = Math.max(0, Math.ceil((_focus.restEndTime - Date.now()) / 1000));
+        stopFocusRestTimer();
+      } else {
+        _focus.restRemainingPausedSec = 0;
+      }
+      pauseActiveWorkoutClock(true);
+      _focus.phase = 'paused';
+      releaseTimerWakeLock();
+      renderFocusMode();
     }
 
     function adjustFocusWeight(exId, delta) {
@@ -6284,19 +6504,21 @@ Pedido do usuário: ${text}`;
       }
     }
 
-    function startFocusRest(seconds, nextIdx) {
+    function startFocusRest(seconds, nextIdx, silentResume = false) {
       stopFocusRestTimer();
       _focus.phase = 'rest';
       _focus.pendingIndex = nextIdx;
       _focus.restTotalSec = Math.max(10, Number(seconds) || 60);
       _focus.restEndTime = Date.now() + _focus.restTotalSec * 1000;
       requestTimerWakeLock();
-      const upNext = _focus.queue[nextIdx];
-      if (upNext && EX_MAP[upNext.exId]) {
-        const nex = EX_MAP[upNext.exId];
-        const w = getFocusLoadValue(upNext.exId);
-        const wText = w !== '' && w > 0 ? `, com ${w} ${nex.isIsometric ? 'segundos' : 'quilos'}` : '';
-        speakFocusText(`Descanse ${_focus.restTotalSec} segundos. Próximo: ${nex.name}${wText}`);
+      if (!silentResume) {
+        const upNext = _focus.queue[nextIdx];
+        if (upNext && EX_MAP[upNext.exId]) {
+          const nex = EX_MAP[upNext.exId];
+          const w = getFocusLoadValue(upNext.exId);
+          const wText = w !== '' && w > 0 ? `, com ${w} ${nex.isIsometric ? 'segundos' : 'quilos'}` : '';
+          speakFocusText(`Descanse ${_focus.restTotalSec} segundos. Próximo: ${nex.name}${wText}`);
+        }
       }
       renderFocusMode();
       _focus.restTimer = setInterval(() => {
@@ -6341,6 +6563,7 @@ Pedido do usuário: ${text}`;
       const nextIdx = findNextUncheckedIndex(_focus.pendingIndex + 1);
       if (nextIdx === -1) {
         stopFocusRestTimer();
+        pauseActiveWorkoutClock(false);
         _focus.phase = 'done';
         playTimerDoneAlert();
         speakFocusText('Treino concluído! Parabéns!');
@@ -6395,37 +6618,91 @@ Pedido do usuário: ${text}`;
       const step = _focus.queue[_focus.pendingIndex];
       const nextStep = _focus.queue[findNextUncheckedIndex(_focus.pendingIndex + 1)];
       const progPct = _focus.totalSets ? Math.round((_focus.completedSets / _focus.totalSets) * 100) : 0;
+      const elapsedSec = Math.floor(getActiveWorkoutElapsedMs(_focus.workoutCode) / 1000);
+      const elapsedMin = Math.round(elapsedSec / 60);
+      const isBisetCard = _focus.phase === 'set' && !!(step && step.pairLetter);
 
       const topBar = `
         <div class="px-4 pt-4 pb-3 flex items-center justify-between gap-2 shrink-0">
-          <button type="button" onclick="closeFocusMode()" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 transition">
+          <button type="button" onclick="closeFocusMode()" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1 transition">
             <i data-lucide="x" class="w-4 h-4"></i>
             <span>Fechar</span>
           </button>
-          <div class="text-center">
-            <div class="text-[10px] font-bold uppercase tracking-wider text-white/60">Modo Foco · Treino ${_focus.workoutCode || ''}</div>
+          <div class="text-center leading-tight">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-white/65">Treino ${_focus.workoutCode || ''} · <span id="focus-elapsed-clock" class="tabular-nums">${formatFocusClock(elapsedSec)}</span></div>
             <div class="text-xs font-extrabold text-white">${_focus.completedSets}/${_focus.totalSets} séries · ${progPct}%</div>
           </div>
-          <button type="button" onclick="toggleFocusVoice()" class="px-3 py-1.5 rounded-xl ${state.focusVoice ? 'bg-brand-500 text-white' : 'bg-white/10 text-white/75'} text-xs font-bold flex items-center gap-1 transition" title="Aviso por voz no fim do descanso">
-            <i data-lucide="${state.focusVoice ? 'volume-2' : 'volume-x'}" class="w-4 h-4"></i>
-          </button>
+          <div class="flex items-center gap-1.5">
+            ${_focus.phase !== 'done' ? `
+              <button type="button" onclick="toggleFocusPause()" class="px-2.5 py-1.5 rounded-xl ${_focus.phase === 'paused' ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-white'} text-xs font-bold flex items-center gap-1 transition" title="${_focus.phase === 'paused' ? 'Retomar' : 'Pausar'}">
+                <i data-lucide="${_focus.phase === 'paused' ? 'play' : 'pause'}" class="w-3.5 h-3.5"></i>
+              </button>
+            ` : ''}
+            <button type="button" onclick="toggleFocusVoice()" class="px-2.5 py-1.5 rounded-xl ${state.focusVoice ? 'bg-brand-500 text-white' : 'bg-white/10 text-white/75'} text-xs font-bold flex items-center gap-1 transition" title="Aviso por voz">
+              <i data-lucide="${state.focusVoice ? 'volume-2' : 'volume-x'}" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
         </div>
         <div class="px-4 pb-2 shrink-0">
           <div class="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
-            <div class="h-full bg-emerald-400 rounded-full transition-all duration-300" style="width:${progPct}%"></div>
+            <div class="h-full ${isBisetCard ? 'bg-fuchsia-400' : 'bg-emerald-400'} rounded-full transition-all duration-300" style="width:${progPct}%"></div>
           </div>
         </div>
       `;
 
+      if (_focus.phase === 'paused') {
+        root.className = 'fixed inset-0 z-[95] bg-slate-900 text-white flex flex-col select-none';
+        root.innerHTML = `${topBar}
+          <div class="flex-1 flex flex-col items-center justify-center px-6 text-center">
+            <div class="w-20 h-20 rounded-3xl bg-amber-400/20 border border-amber-300/40 flex items-center justify-center mb-5">
+              <i data-lucide="pause" class="w-10 h-10 text-amber-300"></i>
+            </div>
+            <h2 class="text-2xl font-black">Treino pausado</h2>
+            <p class="text-sm text-slate-300 mt-2">Tempo decorrido: <strong class="text-white tabular-nums">${formatFocusClock(elapsedSec)}</strong></p>
+            <p class="text-xs text-slate-400 mt-1">O relógio interno está congelado até você retomar.</p>
+          </div>
+          <div class="p-4 pb-6 space-y-2 shrink-0">
+            <button type="button" onclick="toggleFocusPause()" class="w-full py-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 text-base font-black tracking-wide shadow-xl transition">
+              RETOMAR TREINO
+            </button>
+            <button type="button" onclick="closeFocusMode()" class="w-full py-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold">
+              Voltar para a lista
+            </button>
+          </div>`;
+        if (window.lucide) lucide.createIcons();
+        return;
+      }
+
       if (_focus.phase === 'done') {
+        const estMin = _focus.estMinutes || 0;
+        const significantlyFaster = estMin >= 25 && elapsedMin > 0 && (elapsedMin <= estMin - 10 || elapsedMin / estMin <= 0.78);
         root.className = 'fixed inset-0 z-[95] bg-slate-950 text-white flex flex-col select-none';
         root.innerHTML = `${topBar}
           <div class="flex-1 flex flex-col items-center justify-center px-6 text-center">
-            <div class="w-20 h-20 rounded-3xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center mb-5">
+            <div class="w-20 h-20 rounded-3xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center mb-4">
               <i data-lucide="trophy" class="w-10 h-10 text-emerald-400"></i>
             </div>
             <h2 class="text-2xl font-extrabold">Treino concluído!</h2>
-            <p class="text-sm text-slate-300 mt-2">Todas as ${_focus.totalSets} séries marcadas. Toque abaixo para salvar no histórico.</p>
+            <p class="text-sm text-slate-300 mt-2">
+              Tempo real: <strong class="text-emerald-300">${elapsedMin > 0 ? elapsedMin + ' min' : formatFocusClock(elapsedSec)}</strong>
+              ${estMin > 0 ? ` · Projetado: <strong>~${estMin} min</strong>` : ''}
+            </p>
+            ${significantlyFaster && !_focus.bumpHandled ? `
+              <div class="mt-5 w-full max-w-sm rounded-2xl bg-indigo-950/90 border border-indigo-400/40 p-4 text-left">
+                <div class="text-xs font-black text-indigo-200 uppercase tracking-wider">Você foi bem mais rápido que o previsto!</div>
+                <p class="text-xs text-slate-200 mt-1.5 leading-relaxed">
+                  Terminou cerca de <strong>${Math.max(1, estMin - elapsedMin)} min</strong> antes do estimado. Quer aumentar <strong>+1 série</strong> nos exercícios com menos séries para o próximo Treino ${_focus.workoutCode}?
+                </p>
+                <div class="mt-3 flex items-center gap-2">
+                  <button type="button" onclick="acceptFocusVolumeBump()" class="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black">
+                    Sim, aumentar séries
+                  </button>
+                  <button type="button" onclick="declineFocusVolumeBump()" class="px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold">
+                    Não
+                  </button>
+                </div>
+              </div>
+            ` : ''}
           </div>
           <div class="p-4 pb-6 shrink-0">
             <button type="button" onclick="finishFocusWorkout()" class="w-full py-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 text-base font-black tracking-wide shadow-xl transition">
@@ -6443,7 +6720,7 @@ Pedido do usuário: ${text}`;
         const nw = step ? getFocusLoadValue(step.exId) : '';
         const unit = nex && nex.isIsometric ? 's' : 'kg';
         const loadPhrase = nw !== '' && nw > 0 ? `${nw} ${unit}` : 'Peso corporal / livre';
-        root.className = 'fixed inset-0 z-[95] bg-indigo-950 text-white flex flex-col select-none';
+        root.className = 'fixed inset-0 z-[95] bg-slate-900 text-white flex flex-col select-none';
         root.innerHTML = `${topBar}
           <div class="flex-1 flex flex-col items-center justify-center px-6 text-center">
             <div class="px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-200 text-[11px] font-extrabold uppercase tracking-wider mb-4">
@@ -6459,7 +6736,7 @@ Pedido do usuário: ${text}`;
             </div>
             ${nex ? `
               <div class="mt-8 w-full max-w-sm rounded-2xl bg-white/10 border border-white/15 p-4 text-left">
-                <div class="text-[10px] font-bold uppercase tracking-wider text-indigo-200">Próximo passo · Série ${step.setIdx + 1}/${step.totalSets}</div>
+                <div class="text-[10px] font-bold uppercase tracking-wider text-amber-200">Próximo passo · Série ${step.setIdx + 1}/${step.totalSets}</div>
                 <div class="text-base font-extrabold text-white mt-1 leading-snug">${escapeHtml(nex.name)}</div>
                 <div class="text-sm font-bold text-amber-300 mt-1">${escapeHtml(loadPhrase)} · ${escapeHtml(step.reps)} ${nex.isIsometric ? 'seg' : 'reps'}</div>
               </div>
@@ -6474,11 +6751,11 @@ Pedido do usuário: ${text}`;
         return;
       }
 
-      // Phase: 'set'
       const ex = step ? EX_MAP[step.exId] : null;
       const unit = ex && ex.isIsometric ? 's' : 'kg';
       const wVal = step ? getFocusLoadValue(step.exId) : '';
       const loadStep = ex && ex.isIsometric ? 5 : 2;
+      const isDirectNext = step && (Number(step.restSec) || 0) <= 0 && nextStep;
       const arrChecks = step ? (state.activeWorkoutChecks[step.uid] || []) : [];
       const pills = step ? Array.from({ length: step.totalSets }, (_, idx) => {
         const done = !!arrChecks[idx];
@@ -6490,41 +6767,48 @@ Pedido do usuário: ${text}`;
         }">S${idx + 1}</div>`;
       }).join('') : '';
 
-      const isDirectNext = step && (Number(step.restSec) || 0) <= 0 && nextStep;
       const afterLabel = isDirectNext && EX_MAP[nextStep.exId]
         ? `Direto para: ${escapeHtml(EX_MAP[nextStep.exId].name)} (sem descanso)`
         : (nextStep && nextStep.exId !== step.exId && EX_MAP[nextStep.exId]
             ? `Depois (${step.restSec}s): ${escapeHtml(EX_MAP[nextStep.exId].name)}`
             : (step && step.setIdx + 1 < step.totalSets ? `Depois: descanso de ${step.restSec}s → S${step.setIdx + 2}` : 'Última série do treino!'));
 
-      root.className = 'fixed inset-0 z-[95] bg-slate-950 text-white flex flex-col select-none';
+      root.className = isBisetCard
+        ? 'fixed inset-0 z-[95] bg-gradient-to-b from-indigo-950 via-purple-950 to-slate-950 text-white flex flex-col select-none'
+        : 'fixed inset-0 z-[95] bg-slate-950 text-white flex flex-col select-none';
+
       root.innerHTML = `${topBar}
-        <div class="flex-1 flex flex-col justify-center px-5 gap-5">
+        ${isBisetCard ? `
+          <div class="mx-4 mt-1 px-3 py-2 rounded-xl bg-fuchsia-500/25 border border-fuchsia-400/50 flex items-center justify-between gap-2 shrink-0">
+            <span class="text-[11px] font-black uppercase tracking-wider text-fuchsia-100">⚡ Bi-set · Par ${step.pairLetter} (${step.pairRole})</span>
+            <span class="text-[10px] font-bold text-fuchsia-200">${isDirectNext ? `Depois → direto ${nextStep.pairRole}` : 'Último do par → descanso'}</span>
+          </div>
+        ` : ''}
+        <div class="flex-1 flex flex-col justify-center px-5 gap-4">
           <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2 flex-wrap">
-              <span class="px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[11px] font-extrabold uppercase tracking-wider">Em execução</span>
-              ${step && step.pairRole ? `<span class="px-2.5 py-1 rounded-full bg-indigo-500/30 border border-indigo-300/40 text-indigo-100 text-[11px] font-extrabold">Par ${step.pairLetter} · ${step.pairRole}</span>` : ''}
-            </div>
-            ${ex ? `<button type="button" onclick="openShortsOverlay('${ex.id}')" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1"><i data-lucide="play-circle" class="w-4 h-4"></i>Vídeo</button>` : ''}
+            <span class="px-2.5 py-1 rounded-full ${isBisetCard ? 'bg-fuchsia-500/25 border-fuchsia-400/40 text-fuchsia-100' : 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'} border text-[11px] font-extrabold uppercase tracking-wider">
+              ${isBisetCard ? 'Exercício combinado' : 'Exercício isolado'}
+            </span>
+            ${ex ? `<button type="button" onclick="openShortsOverlay('${ex.id}')" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-1"><i data-lucide="play-circle" class="w-4 h-4"></i>Vídeo</button>` : ''}
           </div>
           <div>
-            <div class="text-xs font-bold uppercase tracking-wider text-slate-400">${ex ? escapeHtml(ex.muscle + (ex.sub ? ' · ' + ex.sub : '')) : ''}</div>
+            <div class="text-xs font-bold uppercase tracking-wider ${isBisetCard ? 'text-fuchsia-200/80' : 'text-slate-400'}">${ex ? escapeHtml(ex.muscle + (ex.sub ? ' · ' + ex.sub : '')) : ''}</div>
             <h2 class="text-2xl sm:text-3xl font-black text-white leading-tight mt-1">${ex ? escapeHtml(ex.name) : ''}</h2>
-            <p class="text-sm font-semibold text-emerald-300 mt-1.5">Série ${step ? step.setIdx + 1 : 1} de ${step ? step.totalSets : 1} · ${step ? escapeHtml(step.reps) : ''} ${ex && ex.isIsometric ? 'seg' : 'reps'} · ${step && step.rir ? (String(step.rir).toUpperCase().startsWith('RIR') ? escapeHtml(step.rir) : 'RIR ' + escapeHtml(step.rir)) : 'RIR 1-2'}</p>
+            <p class="text-sm font-semibold ${isBisetCard ? 'text-fuchsia-200' : 'text-emerald-300'} mt-1.5">Série ${step ? step.setIdx + 1 : 1} de ${step ? step.totalSets : 1} · ${step ? escapeHtml(step.reps) : ''} ${ex && ex.isIsometric ? 'seg' : 'reps'} · ${step && step.rir ? (String(step.rir).toUpperCase().startsWith('RIR') ? escapeHtml(step.rir) : 'RIR ' + escapeHtml(step.rir)) : 'RIR 1-2'}</p>
           </div>
-          <div class="rounded-2xl bg-white/5 border border-white/15 p-4">
-            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">${ex && ex.isIsometric ? 'Tempo alvo' : 'Carga atual'} (${unit})</div>
+          <div class="rounded-2xl ${isBisetCard ? 'bg-fuchsia-950/50 border-fuchsia-400/40' : 'bg-white/5 border-white/15'} border p-4">
+            <div class="text-[10px] font-bold uppercase tracking-wider ${isBisetCard ? 'text-fuchsia-200/80' : 'text-slate-400'} mb-2">${ex && ex.isIsometric ? 'Tempo alvo' : 'Carga atual'} (${unit})</div>
             <div class="flex items-center gap-2">
               <button type="button" onclick="adjustFocusWeight('${ex ? ex.id : ''}', -${loadStep})" class="w-12 h-12 rounded-xl bg-white/10 hover:bg-white/20 text-lg font-black">−</button>
-              <input type="number" step="0.5" min="0" inputmode="decimal" value="${wVal !== '' ? wVal : ''}" placeholder="0" onchange="setFocusWeightDirect('${ex ? ex.id : ''}', this.value)" class="flex-1 min-w-0 h-12 rounded-xl bg-slate-900 border border-white/20 text-center text-2xl font-black text-white focus:outline-none focus:border-emerald-400" />
+              <input type="number" step="0.5" min="0" inputmode="decimal" value="${wVal !== '' ? wVal : ''}" placeholder="0" onchange="setFocusWeightDirect('${ex ? ex.id : ''}', this.value)" class="flex-1 min-w-0 h-12 rounded-xl bg-slate-950/80 border border-white/25 text-center text-2xl font-black text-white focus:outline-none focus:border-emerald-400" />
               <button type="button" onclick="adjustFocusWeight('${ex ? ex.id : ''}', ${loadStep})" class="w-12 h-12 rounded-xl bg-white/10 hover:bg-white/20 text-lg font-black">+</button>
             </div>
           </div>
           <div class="flex items-center gap-2">${pills}</div>
-          <div class="text-xs text-slate-400 text-center">${afterLabel}</div>
+          <div class="text-xs ${isBisetCard ? 'text-fuchsia-100/90 font-semibold' : 'text-slate-400'} text-center">${afterLabel}</div>
         </div>
         <div class="p-4 pb-6 shrink-0">
-          <button type="button" onclick="completeFocusSet()" class="w-full py-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 text-base font-black tracking-wide shadow-xl transition">
+          <button type="button" onclick="completeFocusSet()" class="w-full py-5 rounded-2xl ${isBisetCard ? 'bg-fuchsia-400 hover:bg-fuchsia-300 text-slate-950' : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'} active:scale-[0.99] text-base font-black tracking-wide shadow-xl transition">
             ${isDirectNext && nextStep.pairRole ? `CONCLUIR · IR PARA ${nextStep.pairRole}` : 'CONCLUIR SÉRIE · DESCANSAR'}
           </button>
         </div>`;
@@ -6532,7 +6816,12 @@ Pedido do usuário: ${text}`;
     }
 
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && _focus.open) {
+      if (document.visibilityState === 'hidden' && _focus.open && _focus.phase !== 'paused' && _focus.phase !== 'done') {
+        pauseActiveWorkoutClock(false);
+      } else if (document.visibilityState === 'visible' && _focus.open) {
+        if (_focus.phase !== 'paused' && _focus.phase !== 'done') {
+          startActiveWorkoutClock(_focus.workoutCode);
+        }
         requestTimerWakeLock();
         if (_focus.phase === 'rest') updateFocusRestDom();
       }
