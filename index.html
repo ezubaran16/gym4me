@@ -2446,32 +2446,35 @@ Responda APENAS um JSON válido neste formato exato:
       if (_nextScrollEl && _prevScrollTop > 0) _nextScrollEl.scrollTop = _prevScrollTop;
     }
 
+    function refreshActiveLocationOverrides() {
+      if (!state.sessionOverrides || !state.program || !Array.isArray(state.program.workouts)) return false;
+      let updated = false;
+      for (const [code, ov] of Object.entries(state.sessionOverrides)) {
+        if (ov && ov.locationId) {
+          const loc = getLocationById(ov.locationId);
+          const baseW = state.program.workouts.find(w => w.code === code);
+          if (loc && baseW) {
+            const { nextItems, swapped } = adaptWorkoutForLocation(baseW, loc);
+            state.sessionOverrides[code] = {
+              items: nextItems,
+              locationId: loc.id,
+              note: swapped > 0 ? `Local: ${loc.name} (${swapped} ${swapped === 1 ? 'troca' : 'trocas'})` : `Local: ${loc.name} (100% compatível)`
+            };
+            updated = true;
+          }
+        }
+      }
+      if (updated) saveState();
+      return updated;
+    }
+
     function closeLocationsModal() {
       if (_locMediaRecorder && _locRecordingId) {
         try { _locMediaRecorder.stop(); } catch (_) {}
       }
       const root = document.getElementById('modal-root');
       if (root) root.innerHTML = '';
-      // Re-adapt any active workout override whose location may have just been edited
-      if (state.sessionOverrides && state.program && Array.isArray(state.program.workouts)) {
-        let updated = false;
-        for (const [code, ov] of Object.entries(state.sessionOverrides)) {
-          if (ov && ov.locationId) {
-            const loc = getLocationById(ov.locationId);
-            const baseW = state.program.workouts.find(w => w.code === code);
-            if (loc && baseW) {
-              const { nextItems, swapped } = adaptWorkoutForLocation(baseW, loc);
-              state.sessionOverrides[code] = {
-                items: nextItems,
-                locationId: loc.id,
-                note: swapped > 0 ? `Local: ${loc.name} (${swapped} ${swapped === 1 ? 'troca' : 'trocas'})` : `Local: ${loc.name} (100% compatível)`
-              };
-              updated = true;
-            }
-          }
-        }
-        if (updated) saveState();
-      }
+      refreshActiveLocationOverrides();
       render();
     }
 
@@ -2575,8 +2578,25 @@ Responda APENAS um JSON válido neste formato exato:
     // =========================================================================
     function getEffectiveWorkout(workout) {
       const ov = workout && state.sessionOverrides && state.sessionOverrides[workout.code];
-      if (!ov || !Array.isArray(ov.items) || !ov.items.length) return { workout, override: null };
-      return { workout: { ...workout, items: ov.items }, override: ov };
+      if (ov && Array.isArray(ov.items) && ov.items.length) {
+        return { workout: { ...workout, items: ov.items }, override: ov };
+      }
+      if (workout && Array.isArray(workout.items) && workout.items.length) {
+        const primary = getPrimaryLocation();
+        if (primary && Array.isArray(primary.tags) && (primary.tags.length < ALL_EQUIP_TAGS.length || Array.isArray(primary.machines))) {
+          const { nextItems, swapped } = adaptWorkoutForLocation(workout, primary);
+          if (swapped > 0) {
+            return {
+              workout: { ...workout, items: nextItems },
+              override: {
+                locationId: primary.id,
+                note: `Local: ${primary.name} (${swapped} ${swapped === 1 ? 'troca' : 'trocas'})`
+              }
+            };
+          }
+        }
+      }
+      return { workout, override: null };
     }
 
     function clearSessionOverride(code) {
@@ -5980,6 +6000,7 @@ Pedido do usuário: ${text}`;
     });
 
     window.addEventListener('DOMContentLoaded', () => {
+      refreshActiveLocationOverrides();
       render();
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('./sw.js').catch(() => {});
