@@ -6266,6 +6266,8 @@ Pedido do usuário: ${text}`;
     let _ttsAudioCtx = null;
     let _ttsAudioSource = null;
     let _ttsWarnedOnce = false;
+    let _ttsConfirmedOnce = false;
+    let _ttsLastModel = '';
     let _ttsSeq = 0;
     let _ttsNativeTimer = null;
 
@@ -6406,6 +6408,10 @@ Pedido do usuário: ${text}`;
 
       const key = String(state.apiKey || '').trim();
       if (!key) {
+        if (!_ttsWarnedOnce) {
+          _ttsWarnedOnce = true;
+          showToast('Sem chave Gemini salva (aba Coach → Chave) — usando voz do celular.', 'warning');
+        }
         speakNativeFallback(text, mySeq);
         return;
       }
@@ -6427,6 +6433,10 @@ Pedido do usuário: ${text}`;
       try {
         const audioUrl = await fetchGeminiTtsUrl(text, voiceName, key);
         if (mySeq !== _ttsSeq || !state.focusVoice) return;
+        if (!_ttsConfirmedOnce) {
+          _ttsConfirmedOnce = true;
+          showToast(`Voz IA ativa (${_ttsLastModel || 'Gemini'} · ${voiceName})`, 'success');
+        }
         await playFocusAudioUrl(audioUrl, mySeq);
       } catch (err) {
         if (mySeq !== _ttsSeq || !state.focusVoice) return;
@@ -6443,7 +6453,7 @@ Pedido do usuário: ${text}`;
       const cacheKey = `${voiceName}|${text}`;
       if (_ttsCache.has(cacheKey)) return _ttsCache.get(cacheKey);
       const prompt = `Fale de forma natural, amigável e motivadora em português do Brasil, como um personal trainer acompanhando o treino: ${text}`;
-      const models = ['gemini-2.5-flash-preview-tts', 'gemini-2.5-flash-tts'];
+      const models = ['gemini-2.5-flash-preview-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview'];
       let lastErr = null;
       for (const model of models) {
         try {
@@ -6463,7 +6473,14 @@ Pedido do usuário: ${text}`;
               }
             })
           });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          if (!res.ok) {
+            let detail = '';
+            try {
+              const errJson = await res.json();
+              detail = errJson && errJson.error && errJson.error.message ? `: ${String(errJson.error.message).slice(0, 90)}` : '';
+            } catch (_) {}
+            throw new Error(`HTTP ${res.status}${detail}`);
+          }
           const data = await res.json();
           const part = (((data.candidates || [])[0] || {}).content || {}).parts?.find(p => p.inlineData && p.inlineData.data);
           if (!part) throw new Error('Sem áudio');
@@ -6478,6 +6495,7 @@ Pedido do usuário: ${text}`;
           }
           if (_ttsCache.size > 40) _ttsCache.clear();
           _ttsCache.set(cacheKey, audioUrl);
+          _ttsLastModel = model;
           return audioUrl;
         } catch (e) {
           lastErr = e;
@@ -6505,6 +6523,7 @@ Pedido do usuário: ${text}`;
       saveState();
       if (state.focusVoice) {
         _ttsWarnedOnce = false;
+        _ttsConfirmedOnce = false;
         try { getFocusAudioContext(); } catch (_) {}
         speakFocusText('Aviso por voz ativado.');
       } else {
