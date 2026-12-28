@@ -1359,15 +1359,9 @@
       const w = (state.program?.workouts || []).find(x => x.code === u.workoutCode);
       const item = w?.items?.find(i => i.uid === u.uid);
       if (item) {
-        item.exerciseId = u.oldBaseExId || u.oldExId;
-        if (u.oldBaseReps || u.oldReps) item.reps = u.oldBaseReps || u.oldReps;
+        item.exerciseId = u.oldExId;
+        if (u.oldReps) item.reps = u.oldReps;
         delete state.activeWorkoutChecks[u.uid];
-      }
-      const ov = state.sessionOverrides && state.sessionOverrides[u.workoutCode];
-      const ovItem = ov && Array.isArray(ov.items) ? ov.items.find(i => i.uid === u.uid) : null;
-      if (ovItem && (u.oldOvExId || u.oldExId)) {
-        ovItem.exerciseId = u.oldOvExId || u.oldExId;
-        if (u.oldOvReps || u.oldReps) ovItem.reps = u.oldOvReps || u.oldReps;
       }
       if (u.addedToExcluded && u.oldExId) {
         state.excludedExercises = (state.excludedExercises || []).filter(e => e.id !== u.oldExId);
@@ -5208,14 +5202,12 @@ Pedido do usuário: ${text}`;
     }
 
     function openSwapModal(workoutCode, uid) {
-      const baseW = state.program.workouts.find(x => x.code === workoutCode);
-      if (!baseW) return;
-      const { workout: effW } = getEffectiveWorkout(baseW);
-      const item = effW?.items.find(i => i.uid === uid) || baseW.items.find(i => i.uid === uid);
+      const w = state.program.workouts.find(x => x.code === workoutCode);
+      const item = w?.items.find(i => i.uid === uid);
       if (!item) return;
       const current = EX_MAP[item.exerciseId];
       const excludedSet = new Set(state.excludedExercises.map(x => x.id));
-      const inWorkoutSet = new Set((effW?.items || baseW.items).map(i => i.exerciseId));
+      const inWorkoutSet = new Set(w.items.map(i => i.exerciseId));
 
       const pool = EXERCISES.filter(e =>
         e.muscle === current.muscle &&
@@ -5319,20 +5311,10 @@ Pedido do usuário: ${text}`;
       const reason = reasonEl ? reasonEl.value : 'variar';
       const w = state.program.workouts.find(x => x.code === workoutCode);
       const item = w?.items.find(i => i.uid === uid);
-      const ov = state.sessionOverrides && state.sessionOverrides[workoutCode];
-      const ovItem = ov && Array.isArray(ov.items) ? ov.items.find(i => i.uid === uid) : null;
-      if (!item && !ovItem) return;
+      if (!item) return;
 
-      const oldBaseExId = item ? item.exerciseId : null;
-      const oldBaseReps = item ? item.reps : null;
-      const oldOvExId = ovItem ? ovItem.exerciseId : null;
-      const oldOvReps = ovItem ? ovItem.reps : null;
-
-      // Displayed exercise takes precedence when a location/session override is active
-      const oldEx = EX_MAP[oldOvExId || oldBaseExId];
+      const oldEx = EX_MAP[item.exerciseId];
       const newEx = EX_MAP[newExId];
-      if (!newEx) return;
-      const newReps = getRepsScheme(state.program.profile.goal, newEx.stimulus, newEx);
 
       let addedToExcluded = false;
       if (reason === 'lesao' && oldEx) {
@@ -5350,24 +5332,14 @@ Pedido do usuário: ${text}`;
       state.lastSwapUndo = {
         workoutCode,
         uid,
-        oldExId: oldOvExId || oldBaseExId,
-        oldReps: oldOvReps || oldBaseReps,
-        oldBaseExId,
-        oldBaseReps,
-        oldOvExId,
-        oldOvReps,
+        oldExId: item.exerciseId,
+        oldReps: item.reps,
         newExId,
         addedToExcluded,
         ts: Date.now()
       };
-      if (item) {
-        item.exerciseId = newExId;
-        item.reps = newReps;
-      }
-      if (ovItem) {
-        ovItem.exerciseId = newExId;
-        ovItem.reps = newReps;
-      }
+      item.exerciseId = newExId;
+      item.reps = getRepsScheme(state.program.profile.goal, newEx.stimulus, newEx);
       delete state.activeWorkoutChecks[uid];
 
       saveState();
