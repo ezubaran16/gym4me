@@ -1484,7 +1484,8 @@
       el.className = `${colors} px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold text-center animate-in`;
       el.textContent = msg;
       root.appendChild(el);
-      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.25s'; setTimeout(() => el.remove(), 250); }, 2600);
+      const dur = (type === 'warning' || type === 'error') ? 4500 : 2600;
+      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.25s'; setTimeout(() => el.remove(), 250); }, dur);
     }
 
     // Safe antagonist bi-set pairings (never pairs two heavy axial compounds)
@@ -5336,6 +5337,8 @@ Pedido do usuário: ${text}`;
         role: 'coach',
         text: `Ciclo ${nextCycle} criado: ${state.program.splitName} (${profile.days}x/sem · ${profile.level} · ${profile.goal}${profile.volumeMode === 'enxuto' ? ' · Enxuto' : ''}). Variações rotacionadas dentro das mesmas subdivisões musculares; histórico e cargas foram preservados!`
       });
+      _ttsWarnedOnce = false;
+      _ttsConfirmedOnce = false;
       saveState();
       closeModal();
       showToast(`Ciclo ${nextCycle} — ${state.program.splitName} criado!`, 'success');
@@ -6262,6 +6265,7 @@ Pedido do usuário: ${text}`;
     }
 
     const _ttsCache = new Map();
+    const _ttsInFlight = new Map();
     let _ttsAudioEl = null;
     let _ttsAudioCtx = null;
     let _ttsAudioSource = null;
@@ -6452,56 +6456,74 @@ Pedido do usuário: ${text}`;
     async function fetchGeminiTtsUrl(text, voiceName, key) {
       const cacheKey = `${voiceName}|${text}`;
       if (_ttsCache.has(cacheKey)) return _ttsCache.get(cacheKey);
+      if (_ttsInFlight.has(cacheKey)) return _ttsInFlight.get(cacheKey);
       const prompt = text;
-      const models = ['gemini-2.5-flash-preview-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview'];
-      let lastErr = null;
-      for (const model of models) {
-        try {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
-          const res = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: prompt }] }],
-              generationConfig: {
-                responseModalities: ['AUDIO'],
-                speechConfig: {
-                  voiceConfig: {
-                    prebuiltVoiceConfig: { voiceName }
+      const work = (async () => {
+        const models = ['gemini-2.5-flash-preview-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview'];
+        let lastErr = null;
+        for (const model of models) {
+          try {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+            const res = await fetch(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: prompt }] }],
+                generationConfig: {
+                  responseModalities: ['AUDIO'],
+                  speechConfig: {
+                    voiceConfig: {
+                      prebuiltVoiceConfig: { voiceName }
+                    }
                   }
                 }
-              }
-            })
-          });
-          if (!res.ok) {
-            let detail = '';
-            try {
-              const errJson = await res.json();
-              detail = errJson && errJson.error && errJson.error.message ? `: ${String(errJson.error.message).slice(0, 90)}` : '';
-            } catch (_) {}
-            throw new Error(`HTTP ${res.status}${detail}`);
+              })
+            });
+            if (!res.ok) {
+              let detail = '';
+              try {
+                const errJson = await res.json();
+                detail = errJson && errJson.error && errJson.error.message ? `: ${String(errJson.error.message).slice(0, 90)}` : '';
+              } catch (_) {}
+              throw new Error(`HTTP ${res.status}${detail}`);
+            }
+            const data = await res.json();
+            const part = (((data.candidates || [])[0] || {}).content || {}).parts?.find(p => p.inlineData && p.inlineData.data);
+            if (!part) throw new Error('Sem áudio');
+            const mime = String(part.inlineData.mimeType || '').toLowerCase();
+            let audioUrl = '';
+            if (mime.includes('wav')) {
+              audioUrl = `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
+            } else {
+              const rateMatch = mime.match(/rate=(\d+)/);
+              const rate = rateMatch ? Number(rateMatch[1]) : 24000;
+              audioUrl = pcm16Base64ToWavUrl(part.inlineData.data, rate);
+            }
+            if (_ttsCache.size > 40) _ttsCache.clear();
+            _ttsCache.set(cacheKey, audioUrl);
+            _ttsLastModel = model;
+            return audioUrl;
+          } catch (e) {
+            lastErr = e;
           }
-          const data = await res.json();
-          const part = (((data.candidates || [])[0] || {}).content || {}).parts?.find(p => p.inlineData && p.inlineData.data);
-          if (!part) throw new Error('Sem áudio');
-          const mime = String(part.inlineData.mimeType || '').toLowerCase();
-          let audioUrl = '';
-          if (mime.includes('wav')) {
-            audioUrl = `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
-          } else {
-            const rateMatch = mime.match(/rate=(\d+)/);
-            const rate = rateMatch ? Number(rateMatch[1]) : 24000;
-            audioUrl = pcm16Base64ToWavUrl(part.inlineData.data, rate);
-          }
-          if (_ttsCache.size > 40) _ttsCache.clear();
-          _ttsCache.set(cacheKey, audioUrl);
-          _ttsLastModel = model;
-          return audioUrl;
-        } catch (e) {
-          lastErr = e;
         }
+        throw lastErr || new Error('TTS falhou');
+      })();
+      _ttsInFlight.set(cacheKey, work);
+      try {
+        return await work;
+      } finally {
+        _ttsInFlight.delete(cacheKey);
       }
-      throw lastErr || new Error('TTS falhou');
+    }
+
+    function buildFocusStepText(step) {
+      if (!step || !EX_MAP[step.exId]) return '';
+      const nex = EX_MAP[step.exId];
+      const w = getFocusLoadValue(step.exId);
+      const wText = w !== '' && w > 0 ? `, com ${w} ${nex.isIsometric ? 'segundos' : 'quilos'}` : '';
+      const _un = getFocusUserName();
+      return `${_un ? _un + ', i' : 'I'}nicie ${nex.name}${wText}`;
     }
 
     function prefetchFocusNextVoice(nextIdx) {
@@ -6509,13 +6531,19 @@ Pedido do usuário: ${text}`;
       const key = String(state.apiKey || '').trim();
       if (!key) return;
       const nextStep = _focus.queue[nextIdx];
-      if (!nextStep || !EX_MAP[nextStep.exId]) return;
-      const nex = EX_MAP[nextStep.exId];
-      const w = getFocusLoadValue(nextStep.exId);
-      const wText = w !== '' && w > 0 ? `, com ${w} ${nex.isIsometric ? 'segundos' : 'quilos'}` : '';
-      const _un = getFocusUserName();
-      const text = `${_un ? _un + ', i' : 'I'}nicie ${nex.name}${wText}`;
+      const text = buildFocusStepText(nextStep);
+      if (!text) return;
       fetchGeminiTtsUrl(text, getFocusPreferredVoice(), key).catch(() => {});
+    }
+
+    function announceFocusStepOnce(idx) {
+      const step = _focus.queue[idx];
+      if (!step) return;
+      const stepKey = `${_focus.workoutCode}|${idx}|${step.uid}|${step.setIdx}`;
+      if (_focus.lastAnnouncedKey === stepKey) return;
+      _focus.lastAnnouncedKey = stepKey;
+      const text = buildFocusStepText(step);
+      if (text) speakFocusText(text);
     }
 
     function toggleFocusVoice() {
@@ -6656,6 +6684,7 @@ Pedido do usuário: ${text}`;
       _focus.bumpHandled = false;
       refreshFocusProgress();
       const nextIdx = findNextUncheckedIndex(0);
+      _focus.lastAnnouncedKey = null;
       if (nextIdx === -1) {
         _focus.phase = 'done';
         _focus.pendingIndex = 0;
@@ -6664,6 +6693,8 @@ Pedido do usuário: ${text}`;
         _focus.phase = 'set';
         _focus.pendingIndex = nextIdx;
         startActiveWorkoutClock(workout.code);
+        const upcomingIdx = findNextUncheckedIndex(nextIdx + 1);
+        if (upcomingIdx !== -1) prefetchFocusNextVoice(upcomingIdx);
       }
       stopFocusRestTimer();
       startFocusClockTicker();
@@ -6777,16 +6808,13 @@ Pedido do usuário: ${text}`;
     }
 
     function skipFocusRest(fromTimerEnd = false) {
+      if (!_focus.open || _focus.phase !== 'rest') return;
       stopFocusRestTimer();
-      if (fromTimerEnd) playTimerDoneAlert();
-      const nextStep = _focus.queue[_focus.pendingIndex];
-      if (nextStep) {
-        const nex = EX_MAP[nextStep.exId];
-        const w = getFocusLoadValue(nextStep.exId);
-        const wText = w !== '' && w > 0 ? `, com ${w} ${nex && nex.isIsometric ? 'segundos' : 'quilos'}` : '';
-        const _un = getFocusUserName(); speakFocusText(`${_un ? _un + ', i' : 'I'}nicie ${nex ? nex.name : 'o próximo exercício'}${wText}`);
-      }
       _focus.phase = 'set';
+      if (fromTimerEnd) playTimerDoneAlert();
+      announceFocusStepOnce(_focus.pendingIndex);
+      const upcomingIdx = findNextUncheckedIndex(_focus.pendingIndex + 1);
+      if (upcomingIdx !== -1) prefetchFocusNextVoice(upcomingIdx);
       renderFocusMode();
     }
 
@@ -6815,13 +6843,9 @@ Pedido do usuário: ${text}`;
         stopFocusRestTimer();
         _focus.phase = 'set';
         _focus.pendingIndex = nextIdx;
-        const nextStep = _focus.queue[nextIdx];
-        if (nextStep) {
-          const nex = EX_MAP[nextStep.exId];
-          const w = getFocusLoadValue(nextStep.exId);
-          const wText = w !== '' && w > 0 ? `, com ${w} ${nex && nex.isIsometric ? 'segundos' : 'quilos'}` : '';
-          const _un = getFocusUserName(); speakFocusText(`${_un ? _un + ', a' : 'A'}gora: ${nex ? nex.name : 'próximo exercício'}${wText}`);
-        }
+        announceFocusStepOnce(nextIdx);
+        const upcomingIdx = findNextUncheckedIndex(nextIdx + 1);
+        if (upcomingIdx !== -1) prefetchFocusNextVoice(upcomingIdx);
         renderFocusMode();
         return;
       }
