@@ -2905,15 +2905,10 @@ Responda APENAS um JSON válido neste formato exato:
                 <input type="number" step="${ex.isIsometric ? '1' : '0.5'}" min="0" inputmode="${ex.isIsometric ? 'numeric' : 'decimal'}" placeholder="${ex.isIsometric ? 'Ex: 45' : 'Ex: 20'}" value="${wVal}" onchange="setWeight('${ex.id}', this.value)" oninput="setWeight('${ex.id}', this.value)" class="w-20 text-right bg-transparent text-sm font-extrabold text-slate-900 focus:outline-none" />
               </label>
               ${getLastRecordedLoad(ex.id) !== null ? `<button type="button" onclick="copyLastLoad('${ex.id}')" class="px-2.5 py-2.5 rounded-xl bg-slate-100 hover:bg-brand-50 text-slate-700 hover:text-brand-700 text-[11px] font-bold shrink-0" title="Copiar última marca (${getLastRecordedLoad(ex.id)}${ex.isIsometric ? 's' : ' kg'})">Última</button>` : ''}
-              <button onclick="startTimer(${timerRest}, '${timerLabel}', '${safeTimerCtx}')" class="px-3 py-2.5 rounded-xl ${isBisetFirst && bsTheme ? bsTheme.timerBtn : 'bg-slate-100 hover:bg-slate-200 text-slate-700'} text-xs font-semibold flex items-center gap-1 shrink-0" title="${isBisetFirst ? 'Transição rápida para ' + bsMeta.letter + '2' : 'Iniciar descanso'}">
-                <i data-lucide="timer" class="w-3.5 h-3.5"></i>
-                <span>${isBisetFirst ? '40s → ' + bsMeta.letter + '2' : effectiveRest + 's'}</span>
-              </button>
-            </div>
-
-            <!-- Set Checkboxes -->
-            <div class="mt-3 grid grid-cols-${Math.min(item.sets, 5)} gap-1.5">
-              ${setButtons}
+              ${isBisetFirst
+                ? `<span class="px-3 py-2.5 rounded-xl ${bsTheme ? bsTheme.timerBtn : 'bg-fuchsia-100 text-fuchsia-800'} text-xs font-bold flex items-center gap-1 shrink-0" title="Saia direto para ${bsMeta.letter}2, sem descanso programado"><i data-lucide="zap" class="w-3.5 h-3.5"></i><span>Direto → ${bsMeta.letter}2</span></span>`
+                : `<button onclick="startTimer(${timerRest}, '${timerLabel}', '${safeTimerCtx}')" class="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1 shrink-0" title="Iniciar descanso"><i data-lucide="timer" class="w-3.5 h-3.5"></i><span>${effectiveRest}s</span></button>`
+              }
             </div>
 
             <details class="mt-3 group">
