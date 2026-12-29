@@ -854,16 +854,17 @@
     }
 
     function getSetsForLevel(level, isPrimary, ex = null, volumeMode = 'padrao') {
-      const isSmall = ex && SMALL_MUSCLES.has(ex.muscle);
+      const isCore = ex && ex.muscle === 'Core';
       const isEnxuto = volumeMode === 'enxuto';
       if (level === 'Iniciante') return isPrimary ? 3 : 2;
       if (level === 'Avançado') {
         if (isPrimary) return 4;
         if (isEnxuto) return 2;
-        return isSmall ? 2 : 3;
+        return isCore ? 2 : 3;
       }
-      // Intermediário: 3 séries nos compostos/principais; no Enxuto, acessórios ficam com 2 séries (grupos intactos)
-      if (!isPrimary && (isSmall || isEnxuto)) return 2;
+      // Intermediário: no modo Normal, apenas Core fica com 2 séries (Bíceps, Tríceps, Panturrilhas e Adutores sobem para 3); no Enxuto, acessórios ficam com 2
+      if (!isPrimary && isEnxuto) return 2;
+      if (!isPrimary && isCore) return 2;
       return 3;
     }
 
@@ -1009,6 +1010,14 @@
             exerciseId: id,
             sets: (() => {
               let s = slot.sets || getSetsForLevel(level, slot.primary, ex, volumeMode);
+              if (volumeMode !== 'enxuto' && !slot.sets) {
+                const sameSmallCount = slots.filter(sl => sl.muscle === slot.muscle).length;
+                if (SMALL_MUSCLES.has(ex.muscle) && sameSmallCount >= 3) {
+                  s = 2; // Ex.: 3 variações de Bíceps/Tríceps no mesmo dia = 6 séries diretas
+                } else if (slot.primary && level === 'Intermediário' && days >= 3 && slots.length <= 9) {
+                  s = 4; // Compostos principais em sessões mais enxutas (ex.: Upper/Lower 4x)
+                }
+              }
               if (slot.primary && emphasis === 'inferior' && LOWER_EMPHASIS_MUSCLES.has(ex.muscle)) s = Math.min(5, s + 1);
               if (slot.primary && emphasis === 'superior' && UPPER_EMPHASIS_MUSCLES.has(ex.muscle)) s = Math.min(5, s + 1);
               return s;
