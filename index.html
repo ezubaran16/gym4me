@@ -119,7 +119,7 @@
   </div>
 
   <!-- Toast Notification -->
-  <div id="toast-container" class="fixed top-16 inset-x-0 mx-auto z-[100] pointer-events-none flex flex-col items-center gap-2 w-[90%] max-w-sm"></div>
+  <div id="toast-container" class="fixed top-16 inset-x-0 mx-auto z-[115] pointer-events-none flex flex-col items-center gap-2 w-[90%] max-w-sm"></div>
 
   <!-- Rest Timer Bar -->
   <div id="timer-drawer" class="hidden fixed bottom-20 inset-x-0 mx-auto z-50 w-[94%] max-w-sm bg-slate-900 text-white rounded-2xl p-3 shadow-2xl border border-slate-700 flex items-center justify-between gap-2 animate-in">
@@ -6873,6 +6873,34 @@ Pedido do usuário: ${text}`;
       startFocusRest(cur.restSec || 60, nextIdx);
     }
 
+    function undoLastFocusSet() {
+      if (!_focus.open || !_focus.queue.length) return;
+      let targetIdx = -1;
+      for (let i = _focus.queue.length - 1; i >= 0; i--) {
+        const s = _focus.queue[i];
+        const arr = state.activeWorkoutChecks[s.uid] || [];
+        if (arr[s.setIdx]) {
+          targetIdx = i;
+          break;
+        }
+      }
+      if (targetIdx === -1) return;
+      const st = _focus.queue[targetIdx];
+      if (Array.isArray(state.activeWorkoutChecks[st.uid])) {
+        state.activeWorkoutChecks[st.uid][st.setIdx] = false;
+      }
+      stopFocusRestTimer();
+      stopFocusSpeech();
+      _focus.lastAnnouncedKey = null;
+      _focus.pendingIndex = targetIdx;
+      _focus.phase = 'set';
+      saveState();
+      refreshFocusProgress();
+      const ex = EX_MAP[st.exId];
+      showToast(`Voltando para ${ex ? ex.name : 'a série anterior'} (S${st.setIdx + 1}).`, 'info');
+      renderFocusMode();
+    }
+
     function finishFocusWorkout() {
       const code = _focus.workoutCode;
       closeFocusMode();
@@ -7032,6 +7060,7 @@ Pedido do usuário: ${text}`;
             <button type="button" onclick="skipFocusRest(false)" class="w-full py-5 rounded-2xl bg-amber-400 hover:bg-amber-300 active:scale-[0.99] text-slate-950 text-base font-black tracking-wide shadow-xl transition">
               PULAR DESCANSO · INICIAR SÉRIE
             </button>
+            ${_focus.completedSets > 0 ? `<button type="button" onclick="undoLastFocusSet()" class="w-full mt-2 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-slate-300 flex items-center justify-center gap-1.5"><i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>Desfazer última série</button>` : ''}
           </div>`;
         if (window.lucide) lucide.createIcons();
         return;
@@ -7089,9 +7118,20 @@ Pedido do usuário: ${text}`;
               <input type="number" step="0.5" min="0" inputmode="decimal" value="${wVal !== '' ? wVal : ''}" placeholder="0" onchange="setFocusWeightDirect('${ex ? ex.id : ''}', this.value)" class="flex-1 min-w-0 h-12 rounded-xl bg-slate-950/80 border border-white/25 text-center text-2xl font-black text-white focus:outline-none focus:border-emerald-400" />
               <button type="button" onclick="adjustFocusWeight('${ex ? ex.id : ''}', ${loadStep})" class="w-12 h-12 rounded-xl bg-white/10 hover:bg-white/20 text-lg font-black">+</button>
             </div>
+            ${(() => {
+              if (!ex || typeof getLastRecordedLoad !== 'function') return '';
+              const lastLoad = getLastRecordedLoad(ex.id);
+              if (lastLoad !== null && Number.isFinite(lastLoad)) {
+                return `<div class="text-[11px] ${isBisetCard ? 'text-fuchsia-200/80' : 'text-slate-400'} text-center mt-2">Último registro: <strong class="text-white/90">${lastLoad} ${unit}</strong></div>`;
+              }
+              return `<div class="text-[11px] ${isBisetCard ? 'text-fuchsia-200/60' : 'text-slate-500'} text-center mt-2">Sem registro anterior</div>`;
+            })()}
           </div>
           <div class="flex items-center gap-2">${pills}</div>
-          <div class="text-xs ${isBisetCard ? 'text-fuchsia-100/90 font-semibold' : 'text-slate-400'} text-center">${afterLabel}</div>
+          <div class="flex items-center justify-center gap-3 text-xs ${isBisetCard ? 'text-fuchsia-100/90 font-semibold' : 'text-slate-400'}">
+            <span class="text-center">${afterLabel}</span>
+            ${_focus.completedSets > 0 ? `<button type="button" onclick="undoLastFocusSet()" class="shrink-0 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold text-slate-200 flex items-center gap-1"><i data-lucide="rotate-ccw" class="w-3 h-3"></i>Voltar</button>` : ''}
+          </div>
         </div>
         <div class="p-4 pb-6 shrink-0">
           <button type="button" onclick="completeFocusSet()" class="w-full py-5 rounded-2xl ${isBisetCard ? 'bg-fuchsia-400 hover:bg-fuchsia-300 text-slate-950' : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'} active:scale-[0.99] text-base font-black tracking-wide shadow-xl transition">
