@@ -3057,7 +3057,7 @@ Responda APENAS um JSON válido neste formato exato:
             ${(() => {
               const hasProgress = checkedSets > 0 || (state.activeWorkoutTimer && state.activeWorkoutTimer.workoutCode === workout.code && (state.activeWorkoutTimer.elapsedMs > 0 || state.activeWorkoutTimer.runningSince));
               const realMinBtn = typeof getActiveWorkoutElapsedMin === 'function' ? getActiveWorkoutElapsedMin(workout.code) : 0;
-              return `<button type="button" onclick="openFocusMode()" class="mt-3 w-full py-3.5 px-4 rounded-2xl ${hasProgress ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-amber-900/30' : 'bg-emerald-400 hover:bg-emerald-300 text-slate-950 shadow-emerald-900/30'} active:scale-[0.99] text-sm font-black tracking-wide flex items-center justify-center gap-2 shadow-lg transition">
+              return `<button id="btn-hoje-focus-cta" type="button" onclick="openFocusMode()" class="mt-3 w-full py-3.5 px-4 rounded-2xl ${hasProgress ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-amber-900/30' : 'bg-emerald-400 hover:bg-emerald-300 text-slate-950 shadow-emerald-900/30'} active:scale-[0.99] text-sm font-black tracking-wide flex items-center justify-center gap-2 shadow-lg transition">
                 <i data-lucide="play" class="w-4 h-4 fill-current"></i>
                 <span>${hasProgress ? `RETOMAR TREINO (${checkedSets}/${totalSets}${realMinBtn > 0 ? ` · ${realMinBtn} min` : ''})` : 'INICIAR TREINO'}</span>
               </button>`;
@@ -5986,38 +5986,44 @@ Pedido do usuário: ${text}`;
       {
         tab: 'hoje',
         selector: '#btn-header-config',
-        title: '1. Configure seu programa',
-        text: 'Toque aqui para escolher seu nível, objetivo, gênero, ênfase (ex.: Inferiores & Glúteos ou Equilibrado), frequência e avisos lombares. O treino inteiro é montado na hora!'
+        title: '1. Configure seu perfil',
+        text: 'Escolha seu nome (usado pela voz da IA), nível, objetivo, gênero, frequência, ênfase e alerta lombar. Se quiser só consultar sem refazer o treino, toque em "Voltar".'
       },
       {
         tab: 'hoje',
         selector: '#hoje-location-bar',
         title: '2. Academia ou Prédio / Hotel',
-        text: 'Vai treinar em outro lugar? Troque o local aqui e o app adapta o treino só hoje. Em "Gerenciar", você pode cadastrar equipamentos até por Fotos, Vídeo ou Voz com IA.'
+        text: 'Vai treinar em outro lugar? Troque o local aqui e o app adapta o treino só hoje. Em "Gerenciar", cadastre equipamentos manualmente ou por Fotos, Vídeo ou Voz com IA.'
+      },
+      {
+        tab: 'hoje',
+        selector: '#btn-hoje-focus-cta',
+        title: '3. Modo Foco (treino guiado)',
+        text: 'Toque em INICIAR / RETOMAR TREINO para entrar na tela guiada: marque cada série, veja o último peso, pause o relógio, desfaça com "Voltar" e abra vídeos sem perder o lugar. Em bi-sets (tela roxa), você vai direto de A1 para A2!'
       },
       {
         tab: 'hoje',
         selector: '[data-ex-uid]',
-        title: '3. Executando cada exercício',
-        text: 'Toque em ▶ para ver o Short de execução, em ⇄ para trocar o exercício, preencha a carga (ou segundos na prancha) e marque as séries. O descanso inicia sozinho e sua carga fica salva para a próxima vez!'
+        title: '4. Voz da IA ou treino sem celular',
+        text: 'No Modo Foco, ative o som para ouvir a voz natural da IA chamando você pelo nome ao iniciar cada exercício e ao concluir. Se treinar sem celular, aqui em Hoje basta ajustar a carga (ou usar "Última"), ver o vídeo (▶) e salvar o treino.'
       },
       {
         tab: 'programa',
         selector: 'button[data-tab="programa"]',
-        title: '4. Visão completa do Programa',
-        text: 'Aqui você confere todos os treinos do ciclo (A, B, C...), adiciona exercícios ou reorganiza sua ficha quando quiser.'
+        title: '5. Visão completa do Programa',
+        text: 'Confira todos os treinos do ciclo (A, B, C...), avisos lombares, reorganize exercícios e ative ou desative os bi-sets quando quiser.'
       },
       {
         tab: 'coach',
         selector: 'button[data-tab="coach"]',
-        title: '5. Coach Inteligente',
-        text: 'Peça um treino mais curto (ex.: "só tenho 30 min hoje"), trocas ou ajustes para lombar. Funciona offline e fica ainda melhor com uma chave Gemini em "Chave".'
+        title: '6. Coach Inteligente e Chave Gemini',
+        text: 'Peça treinos mais curtos, trocas ou ajustes. Em "Chave", salve sua chave Gemini para liberar Coach IA avançado, voz natural no Modo Foco e leitura de equipamentos por foto/vídeo/voz.'
       },
       {
         tab: 'evolucao',
         selector: 'button[data-tab="evolucao"]',
-        title: '6. Acompanhe sua Evolução',
-        text: 'Veja seu histórico de treinos, volume total, gráficos de carga por exercício e em qual local cada sessão foi feita. Pronto para começar?'
+        title: '7. Evolução & ajuste inteligente',
+        text: 'Acompanhe histórico, volume, gráficos de carga e tempo real de treino. Se terminar bem mais rápido que o projetado, o app sugere +1 série de forma inteligente no próximo treino!'
       }
     ];
 
