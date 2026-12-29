@@ -6272,6 +6272,8 @@ Pedido do usuário: ${text}`;
     let _ttsWarnedOnce = false;
     let _ttsConfirmedOnce = false;
     let _ttsLastModel = '';
+    let _ttsLastSpokenText = '';
+    let _ttsLastSpokenAt = 0;
     let _ttsSeq = 0;
     let _ttsNativeTimer = null;
 
@@ -6329,6 +6331,14 @@ Pedido do usuário: ${text}`;
           const srcNode = ctx.createBufferSource();
           srcNode.buffer = decoded;
           srcNode.connect(ctx.destination);
+          _ttsAudioSource = srcNode;
+          try {
+            if (_ttsAudioSource) {
+              _ttsAudioSource.onended = null;
+              _ttsAudioSource.stop();
+              _ttsAudioSource.disconnect();
+            }
+          } catch (_) {}
           _ttsAudioSource = srcNode;
           srcNode.onended = () => {
             if (_ttsAudioSource === srcNode) _ttsAudioSource = null;
@@ -6407,6 +6417,10 @@ Pedido do usuário: ${text}`;
 
     async function speakFocusText(text) {
       if (!state.focusVoice || !text) return;
+      const nowMs = Date.now();
+      if (_ttsLastSpokenText === text && (nowMs - _ttsLastSpokenAt) < 5000) return;
+      _ttsLastSpokenText = text;
+      _ttsLastSpokenAt = nowMs;
       stopFocusSpeech();
       const mySeq = _ttsSeq;
 
@@ -6773,8 +6787,7 @@ Pedido do usuário: ${text}`;
       if (_focus.phase !== 'rest' || !_focus.restEndTime) return;
       _focus.restEndTime += deltaSec * 1000;
       _focus.restTotalSec = Math.max(10, _focus.restTotalSec + deltaSec);
-      const rem = Math.max(0, Math.ceil((_focus.restEndTime - Date.now()) / 1000));
-      if (rem <= 0) {
+      if (Date.now() >= _focus.restEndTime) {
         skipFocusRest(true);
       } else {
         updateFocusRestDom();
@@ -6798,8 +6811,7 @@ Pedido do usuário: ${text}`;
           stopFocusRestTimer();
           return;
         }
-        const rem = Math.max(0, Math.ceil((_focus.restEndTime - Date.now()) / 1000));
-        if (rem <= 0) {
+        if (Date.now() >= _focus.restEndTime) {
           skipFocusRest(true);
         } else {
           updateFocusRestDom();
@@ -6811,14 +6823,17 @@ Pedido do usuário: ${text}`;
       if (!_focus.open || _focus.phase !== 'rest') return;
       stopFocusRestTimer();
       _focus.phase = 'set';
+      renderFocusMode();
       if (fromTimerEnd) playTimerDoneAlert();
       announceFocusStepOnce(_focus.pendingIndex);
       const upcomingIdx = findNextUncheckedIndex(_focus.pendingIndex + 1);
       if (upcomingIdx !== -1) prefetchFocusNextVoice(upcomingIdx);
-      renderFocusMode();
     }
 
     function completeFocusSet() {
+      const _nowTap = Date.now();
+      if (_focus.lastCompleteAt && (_nowTap - _focus.lastCompleteAt) < 600) return;
+      _focus.lastCompleteAt = _nowTap;
       const cur = _focus.queue[_focus.pendingIndex];
       if (!cur) return;
       if (!Array.isArray(state.activeWorkoutChecks[cur.uid])) {
@@ -6843,10 +6858,10 @@ Pedido do usuário: ${text}`;
         stopFocusRestTimer();
         _focus.phase = 'set';
         _focus.pendingIndex = nextIdx;
+        renderFocusMode();
         announceFocusStepOnce(nextIdx);
         const upcomingIdx = findNextUncheckedIndex(nextIdx + 1);
         if (upcomingIdx !== -1) prefetchFocusNextVoice(upcomingIdx);
-        renderFocusMode();
         return;
       }
       startFocusRest(cur.restSec || 60, nextIdx);
