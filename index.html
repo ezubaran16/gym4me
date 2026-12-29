@@ -1011,11 +1011,8 @@
             sets: (() => {
               let s = slot.sets || getSetsForLevel(level, slot.primary, ex, volumeMode);
               if (volumeMode !== 'enxuto' && !slot.sets) {
-                const sameSmallCount = slots.filter(sl => sl.muscle === slot.muscle).length;
-                if (SMALL_MUSCLES.has(ex.muscle) && sameSmallCount >= 3) {
-                  s = 2; // Ex.: 3 variações de Bíceps/Tríceps no mesmo dia = 6 séries diretas
-                } else if (slot.primary && level === 'Intermediário' && days >= 3 && slots.length <= 9) {
-                  s = 4; // Compostos principais em sessões mais enxutas (ex.: Upper/Lower 4x)
+                if (slot.primary && level === 'Intermediário' && days >= 3 && slots.length <= 9) {
+                  s = 4; // Compostos principais em sessões mais enxutas (ex.: Upper/Lower 4x e ABC)
                 }
               }
               if (slot.primary && emphasis === 'inferior' && LOWER_EMPHASIS_MUSCLES.has(ex.muscle)) s = Math.min(5, s + 1);
