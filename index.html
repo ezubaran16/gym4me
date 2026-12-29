@@ -5119,6 +5119,7 @@ Pedido do usuário: ${text}`;
     // MODALS: Setup/Rebuild, Swap (3 reasons), Add Exercise
     // =========================================================================
     let _modalHistoryPushed = false;
+    let _ignorePopstateCount = 0;
     function showModal(innerHtml) {
       try {
         if (!_modalHistoryPushed && window.history && window.history.pushState) {
@@ -5140,13 +5141,24 @@ Pedido do usuário: ${text}`;
       document.getElementById('modal-root').innerHTML = '';
       if (!fromPopState && _modalHistoryPushed) {
         _modalHistoryPushed = false;
-        try { window.history.back(); } catch (_) {}
+        _ignorePopstateCount++;
+        try { window.history.back(); } catch (_) { _ignorePopstateCount = Math.max(0, _ignorePopstateCount - 1); }
       } else {
         _modalHistoryPushed = false;
       }
     }
 
     window.addEventListener('popstate', () => {
+      if (_ignorePopstateCount > 0) {
+        _ignorePopstateCount--;
+        return;
+      }
+      const sOv = document.getElementById('shorts-overlay');
+      if (sOv && !sOv.classList.contains('hidden')) {
+        shortsHistoryPushed = false;
+        closeShortsOverlay(true);
+        return;
+      }
       const mRoot = document.getElementById('modal-root');
       if (mRoot && mRoot.innerHTML.trim()) {
         closeModal(true);
@@ -5742,14 +5754,6 @@ Pedido do usuário: ${text}`;
       if (shortsActiveTab === 'gif') loadExerciseDbGif(ex.id);
     }
 
-    window.addEventListener('popstate', () => {
-      const ov = document.getElementById('shorts-overlay');
-      if (ov && !ov.classList.contains('hidden')) {
-        shortsHistoryPushed = false;
-        closeShortsOverlay(true);
-      }
-    });
-
     function mountYtEmbed(vidId, title) {
       const wrap = document.getElementById('yt-player-wrap');
       if (!wrap) return;
@@ -5958,7 +5962,8 @@ Pedido do usuário: ${text}`;
       currentShortsExId = null;
       if (!fromPopstate && shortsHistoryPushed && window.history && window.history.back) {
         shortsHistoryPushed = false;
-        try { window.history.back(); } catch (err) {}
+        _ignorePopstateCount++;
+        try { window.history.back(); } catch (err) { _ignorePopstateCount = Math.max(0, _ignorePopstateCount - 1); }
       }
     }
 
@@ -6736,7 +6741,8 @@ Pedido do usuário: ${text}`;
       }
       if (!fromPopState && _focus.historyPushed) {
         _focus.historyPushed = false;
-        try { window.history.back(); } catch (_) {}
+        _ignorePopstateCount++;
+        try { window.history.back(); } catch (_) { _ignorePopstateCount = Math.max(0, _ignorePopstateCount - 1); }
       } else {
         _focus.historyPushed = false;
       }
