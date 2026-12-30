@@ -925,7 +925,15 @@
     ]);
 
     function pickExercise(preferredIds, muscle, excludedSet, usedInWorkoutSet, opts = {}) {
-      const { previousSet = new Set(), level = 'Intermediário', goal = 'Hipertrofia', cycleNumber = 1, gender = 'homem' } = opts;
+      const {
+        previousSet = new Set(),
+        keepSet = new Set(),
+        rotatePrioritySet = new Set(),
+        level = 'Intermediário',
+        goal = 'Hipertrofia',
+        cycleNumber = 1,
+        gender = 'homem'
+      } = opts;
       const targetSub = preferredIds.map(id => EX_MAP[id]).find(Boolean)?.sub || null;
 
       // Build candidate pool from the ENTIRE catalog matching muscle + subdivision
@@ -952,9 +960,19 @@
       const rotIdx = new Map(rotated.map((e, idx) => [e.id, (idx + (cycleNumber - 1) * 2) % rotated.length]));
 
       pool.sort((a, b) => {
-        // 1. Strongly prefer exercises NOT used in the previous cycle (when rotating)
-        const aPrev = previousSet.has(a.id) ? 1 : 0;
-        const bPrev = previousSet.has(b.id) ? 1 : 0;
+        // 0. Priority rotation: exercises marked 'avoided' or in probable plateau go to the end
+        const aRot = rotatePrioritySet.has(a.id) ? 1 : 0;
+        const bRot = rotatePrioritySet.has(b.id) ? 1 : 0;
+        if (aRot !== bRot) return aRot - bRot;
+
+        // 0b. Selective retention on cycle > 1: pinned, tolerated (non-plateau), or progressing/stable base lifts stay
+        const aKeep = (cycleNumber > 1 && keepSet.has(a.id)) ? 0 : 1;
+        const bKeep = (cycleNumber > 1 && keepSet.has(b.id)) ? 0 : 1;
+        if (aKeep !== bKeep) return aKeep - bKeep;
+
+        // 1. Prefer exercises NOT used in the previous cycle (only for non-kept items)
+        const aPrev = (previousSet.has(a.id) && !keepSet.has(a.id)) ? 1 : 0;
+        const bPrev = (previousSet.has(b.id) && !keepSet.has(b.id)) ? 1 : 0;
         if (aPrev !== bPrev) return aPrev - bPrev;
 
         // 2. Respect level / joint-care safety
@@ -983,16 +1001,18 @@
       return pool[0].id;
     }
 
-    function generateProgram(profile, excludedIds = [], previousIds = [], cycleNumber = 1) {
+    function generateProgram(profile, excludedIds = [], previousIds = [], cycleNumber = 1, cycleOpts = {}) {
       const excludedSet = new Set(excludedIds);
       const previousSet = new Set(previousIds || []);
+      const keepSet = new Set(cycleOpts?.keepIds || []);
+      const rotatePrioritySet = new Set(cycleOpts?.rotatePriorityIds || []);
       const { days, level, goal } = profile;
       const splitType = profile.splitType || 'auto';
       const volumeMode = profile.volumeMode || 'padrao';
       const gender = profile.gender || 'homem';
       const emphasis = profile.emphasis || 'equilibrado';
       const rir = getRirTarget(level, goal);
-      const pickOpts = { previousSet, level, goal, cycleNumber, gender };
+      const pickOpts = { previousSet, keepSet, rotatePrioritySet, level, goal, cycleNumber, gender };
 
       function buildWorkout(code, title, subtitle, slots) {
         const used = new Set();
@@ -1005,6 +1025,7 @@
           items.push({
             uid: code + '_' + id + '_' + Math.random().toString(36).slice(2, 6),
             exerciseId: id,
+            isPrimary: !!slot.primary,
             sets: (() => {
               let s = slot.sets || getSetsForLevel(level, slot.primary, ex, volumeMode);
               if (volumeMode !== 'enxuto' && !slot.sets) {
@@ -1311,6 +1332,8 @@
     }
     if (typeof state.coachKeyDrawerOpen !== 'boolean') state.coachKeyDrawerOpen = false;
     if (!state.exerciseFeedback || typeof state.exerciseFeedback !== 'object') state.exerciseFeedback = {};
+    if (!Array.isArray(state.pinnedExercises)) state.pinnedExercises = [];
+    if (!state.lastCycleReport || typeof state.lastCycleReport !== 'object') state.lastCycleReport = null;
     if (!Array.isArray(state.coachMemory)) state.coachMemory = [];
     if (!state.lastSwapUndo || typeof state.lastSwapUndo !== 'object') state.lastSwapUndo = null;
     if (!state.pendingMemoryProposal || typeof state.pendingMemoryProposal !== 'object') state.pendingMemoryProposal = null;
@@ -1350,6 +1373,32 @@
       saveState();
       render();
       showToast(status === 'tolerated' ? 'Marcado como bem tolerado.' : 'Marcado para evitar/observar.', status === 'tolerated' ? 'success' : 'warning');
+    }
+
+    function isExercisePinned(exId) {
+      return Array.isArray(state.pinnedExercises) && state.pinnedExercises.includes(exId);
+    }
+
+    function togglePinnedExercise(exId) {
+      if (!exId) return;
+      if (!Array.isArray(state.pinnedExercises)) state.pinnedExercises = [];
+      const idx = state.pinnedExercises.indexOf(exId);
+      if (idx >= 0) {
+        state.pinnedExercises.splice(idx, 1);
+        saveState();
+        render();
+        showToast('Exercício desafixado para os próximos ciclos.', 'info');
+      } else {
+        state.pinnedExercises.push(exId);
+        saveState();
+        render();
+        showToast('Fixado: será mantido nos próximos ciclos.', 'success');
+      }
+    }
+
+    function pinnedBadgeHtml(exId) {
+      if (!isExercisePinned(exId)) return '';
+      return `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">📌 Fixado</span>`;
     }
 
     function feedbackBadgeHtml(exId) {
@@ -1456,7 +1505,7 @@
         if (fb === 'avoided') {
           out.push({ exId, name: ex.name, status: 'review', label: 'Rever antes de progredir', detail: 'Marcado para evitar/observar' });
         } else if (plateauIds.has(exId)) {
-          out.push({ exId, name: ex.name, status: 'review', label: 'Rever antes de progredir', detail: 'Mesma carga nas últimas 3 sessões' });
+          out.push({ exId, name: ex.name, status: 'review', label: 'Platô provável', detail: '4+ registros em 21+ dias sem subir carga' });
         } else if (vals.length < 2) {
           out.push({ exId, name: ex.name, status: 'collect', label: 'Coletar mais dados', detail: `${vals.length} ${vals.length === 1 ? 'registro' : 'registros'} com carga` });
         } else if (vals[vals.length - 1] > vals[vals.length - 2]) {
@@ -2885,7 +2934,7 @@ Responda APENAS um JSON válido neste formato exato:
                     <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">${idx + 1}. ${ex.muscle}</span>
                     ${bsMeta ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold ${bsTheme.badge}">${bsMeta.label}</span>` : ''}
                     <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 text-slate-600">${ex.sub}</span>
-                    ${stimulusBadge(ex.stimulus)}${lumbarBadge(ex.id)}${feedbackBadgeHtml(ex.id)}${item.unavailableAtLoc ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">Indisponível neste local</span>` : ''}
+                    ${stimulusBadge(ex.stimulus)}${lumbarBadge(ex.id)}${pinnedBadgeHtml(ex.id)}${feedbackBadgeHtml(ex.id)}${item.unavailableAtLoc ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">Indisponível neste local</span>` : ''}
                   </div>
                   <h3 class="text-sm font-bold text-slate-900 leading-snug">${ex.name}</h3>
                   <p class="text-[11px] text-slate-500 mt-0.5">${item.sets} séries × ${ex.isIsometric ? item.reps : item.reps + ' reps'} · ${item.rir}</p>
@@ -2927,8 +2976,9 @@ Responda APENAS um JSON válido neste formato exato:
               <div class="mt-2 p-2.5 rounded-xl bg-slate-50 text-[11px] text-slate-600 leading-relaxed space-y-1.5 border border-slate-100">
                 <p><strong class="text-slate-800">Execução:</strong> ${ex.cues}</p>
                 <p><strong class="text-emerald-700">Proteção articular:</strong> ${ex.physio}</p>
-                <div class="pt-1.5 flex items-center gap-1.5 border-t border-slate-200/70">
-                  <span class="text-[10px] font-semibold text-slate-400 mr-auto">Tolerância:</span>
+                <div class="pt-1.5 flex flex-wrap items-center gap-1.5 border-t border-slate-200/70">
+                  <span class="text-[10px] font-semibold text-slate-400 mr-auto">Tolerância & ciclo:</span>
+                  <button type="button" onclick="togglePinnedExercise('${ex.id}')" class="px-2 py-1 rounded-lg text-[10px] font-bold border transition ${isExercisePinned(ex.id) ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-50'}">${isExercisePinned(ex.id) ? '📌 Fixado' : 'Fixar'}</button>
                   <button type="button" onclick="setExerciseFeedback('${ex.id}', 'tolerated')" class="px-2 py-1 rounded-lg text-[10px] font-bold border transition ${state.exerciseFeedback?.[ex.id]?.status === 'tolerated' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'}">Bem tolerado</button>
                   <button type="button" onclick="setExerciseFeedback('${ex.id}', 'avoided')" class="px-2 py-1 rounded-lg text-[10px] font-bold border transition ${state.exerciseFeedback?.[ex.id]?.status === 'avoided' ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50'}">Evitar</button>
                 </div>
@@ -3634,6 +3684,19 @@ Responda APENAS um JSON válido neste formato exato:
               Ao refazer, os treinos <strong>já realizados continuam salvos</strong> na sua Evolução; apenas os pendentes são substituídos pelo novo programa.
             </p>
           </div>
+
+          ${(state.lastCycleReport && !state.lastCycleReport.dismissed && state.lastCycleReport.cycleNumber === state.program.cycleNumber) ? `
+          <div class="bg-indigo-50/70 rounded-2xl border border-indigo-200 p-4 shadow-sm">
+            <div class="flex items-start justify-between gap-2 mb-2">
+              <div class="flex items-center gap-1.5">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5 text-indigo-600 shrink-0"></i>
+                <h3 class="text-xs font-extrabold text-indigo-900">Por que o Ciclo ${state.lastCycleReport.cycleNumber} ficou assim</h3>
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-white/90 text-indigo-700 border border-indigo-200">${state.lastCycleReport.source === 'gemini' ? 'IA Gemini' : 'Resumo do ciclo'}</span>
+              </div>
+              <button type="button" onclick="dismissLastCycleReport()" class="w-6 h-6 rounded-full bg-white/80 hover:bg-white text-indigo-500 flex items-center justify-center shrink-0" title="Fechar resumo"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+            </div>
+            <div class="text-[11px] text-indigo-950/90 leading-relaxed space-y-2">${escapeHtml(state.lastCycleReport.text || '').split(/\n\s*\n/).map(p => `<p>${p}</p>`).join('')}</div>
+          </div>` : ''}
 
           <div class="space-y-3">${workoutBlocks}</div>
 
@@ -4876,9 +4939,12 @@ Contexto do treino e do programa: ${contextSummary}`;
       return map;
     }
 
-    function getPlateausAndProgress(exMap) {
+    function getPlateausAndProgress(exMap, goalOverride) {
       const plateaus = [];
+      const stableList = [];
       let progressedCount = 0;
+      const goal = goalOverride || (state.program && state.program.profile && state.program.profile.goal) || (state.profile && state.profile.goal) || 'Hipertrofia';
+      const isJointHealth = goal === 'Saúde Articular';
       Object.entries(exMap).forEach(([exId, logs]) => {
         const ex = EX_MAP[exId];
         if (!ex || ex.isIsometric) return;
@@ -4886,15 +4952,29 @@ Contexto do treino e do programa: ${contextSummary}`;
         if (withWeight.length >= 2 && withWeight[withWeight.length - 1].weight > withWeight[0].weight) {
           progressedCount++;
         }
-        if (withWeight.length >= 3) {
+        if (isJointHealth) return; // Manutenção em Saúde Articular nunca é tratada como platô
+        let isProbablePlateau = false;
+        if (withWeight.length >= 4) {
+          const last4 = withWeight.slice(-4);
+          const firstTs = Date.parse(last4[0].date || '') || 0;
+          const lastTs = Date.parse(last4[last4.length - 1].date || '') || 0;
+          const daysSpan = (firstTs && lastTs) ? Math.max(0, Math.round((lastTs - firstTs) / 86400000)) : 0;
+          const peakEarlier = Math.max(...last4.slice(0, 3).map(l => l.weight));
+          const noIncrease = last4[3].weight <= last4[0].weight && last4[3].weight <= peakEarlier;
+          if (noIncrease && daysSpan >= 21) {
+            plateaus.push({ id: exId, name: ex.name, muscle: ex.muscle, weight: last4[3].weight, count: 4, daysSpan, status: 'plateau' });
+            isProbablePlateau = true;
+          }
+        }
+        if (!isProbablePlateau && withWeight.length >= 3) {
           const last3 = withWeight.slice(-3);
           const sameOrDown = last3[2].weight <= last3[0].weight && last3[1].weight <= last3[0].weight;
           if (sameOrDown) {
-            plateaus.push({ id: exId, name: ex.name, muscle: ex.muscle, weight: last3[2].weight, count: 3 });
+            stableList.push({ id: exId, name: ex.name, muscle: ex.muscle, weight: last3[2].weight, count: 3, status: 'stable' });
           }
         }
       });
-      return { plateaus, progressedCount };
+      return { plateaus, progressedCount, stableList };
     }
 
     function selectProgressExercise(exId) {
@@ -5064,9 +5144,9 @@ Contexto do treino e do programa: ${contextSummary}`;
         <div class="bg-amber-50/70 rounded-2xl border border-amber-200 p-4">
           <h3 class="text-xs font-bold text-amber-800 mb-1.5 flex items-center gap-1.5">
             <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>
-            <span>Possível estagnação (${plateaus.length})</span>
+            <span>Platô provável (${plateaus.length})</span>
           </h3>
-          <p class="text-[11px] text-amber-800/90 mb-2.5 leading-relaxed">Mesma carga nas últimas 3 sessões. Ordem recomendada pela ciência: <strong>1)</strong> buscar +1–2 reps ou pausa limpa, <strong>2)</strong> deload (-10% por 1 semana), <strong>3)</strong> trocar variação.</p>
+          <p class="text-[11px] text-amber-800/90 mb-2.5 leading-relaxed">4 ou mais registros confirmados em 21+ dias sem subir a carga. Ordem recomendada: <strong>1)</strong> buscar +1–2 reps ou pausa limpa, <strong>2)</strong> deload (-10% por 1 semana), <strong>3)</strong> trocar variação (ou girar no próximo ciclo).</p>
           <div class="space-y-2">
             ${plateaus.slice(0, 5).map(p => {
               const ex = EX_MAP[p.exerciseId || p.id];
@@ -5646,6 +5726,203 @@ Contexto do treino e do programa: ${contextSummary}`;
       `);
     }
 
+    function joinNaturalPtBR(items) {
+      const clean = (items || []).filter(Boolean);
+      if (!clean.length) return '';
+      if (clean.length === 1) return clean[0];
+      if (clean.length === 2) return `${clean[0]} e ${clean[1]}`;
+      return `${clean.slice(0, -1).join(', ')} e ${clean[clean.length - 1]}`;
+    }
+
+    function analyzeCycleDecisions(prevProgram, exHistMap, profile, feedbackMap, pinnedIds) {
+      const keepIds = [];
+      const rotatePriorityIds = [];
+      const keepReasons = {};
+      const rotateReasons = {};
+      const pinnedSet = new Set(Array.isArray(pinnedIds) ? pinnedIds : []);
+      const fbMap = feedbackMap || {};
+      const { plateaus, stableList } = getPlateausAndProgress(exHistMap || {}, profile?.goal);
+      const plateauSet = new Set(plateaus.map(p => p.id));
+      const stableSet = new Set((stableList || []).map(s => s.id));
+      const seen = new Set();
+
+      ((prevProgram && prevProgram.workouts) || []).forEach(w => {
+        (w.items || []).forEach(it => {
+          const id = it.exerciseId;
+          if (!id || seen.has(id)) return;
+          seen.add(id);
+          const ex = EX_MAP[id];
+          if (!ex) return;
+          const fb = fbMap[id]?.status;
+          const isPinned = pinnedSet.has(id);
+          const isBase = it.isPrimary === true || ex.stimulus === 'Composto';
+          const logs = (exHistMap && exHistMap[id] ? exHistMap[id] : []).filter(l => l.weight > 0 && l.weightSource !== 'assumed' && l.weightSource !== 'none');
+          const progressed = logs.length >= 2 && logs[logs.length - 1].weight > logs[0].weight;
+
+          if (fb === 'avoided' && !isPinned) {
+            rotatePriorityIds.push(id);
+            rotateReasons[id] = { type: 'avoided', label: 'marcado para evitar' };
+            return;
+          }
+          if (plateauSet.has(id) && !isPinned) {
+            rotatePriorityIds.push(id);
+            rotateReasons[id] = { type: 'plateau', label: 'platô provável' };
+            return;
+          }
+          if (isPinned) {
+            keepIds.push(id);
+            keepReasons[id] = { type: 'pinned', label: 'fixado por você' };
+            return;
+          }
+          if (fb === 'tolerated') {
+            keepIds.push(id);
+            keepReasons[id] = { type: 'tolerated', label: 'bem tolerado' };
+            return;
+          }
+          if (isBase && progressed) {
+            keepIds.push(id);
+            keepReasons[id] = { type: 'progressed', label: `evoluiu de ${logs[0].weight} para ${logs[logs.length - 1].weight} kg`, from: logs[0].weight, to: logs[logs.length - 1].weight };
+            return;
+          }
+          if (isBase && stableSet.has(id)) {
+            keepIds.push(id);
+            keepReasons[id] = { type: 'stable', label: 'carga estável em consolidação' };
+          }
+        });
+      });
+
+      return { keepIds, rotatePriorityIds, keepReasons, rotateReasons, plateauSet, stableSet };
+    }
+
+    function buildCycleTransitionReport(prevProgram, nextProgram, decisions, nextCycle) {
+      const prevIds = [];
+      const prevSeen = new Set();
+      ((prevProgram && prevProgram.workouts) || []).forEach(w => {
+        (w.items || []).forEach(it => {
+          if (it.exerciseId && !prevSeen.has(it.exerciseId)) {
+            prevSeen.add(it.exerciseId);
+            prevIds.push(it.exerciseId);
+          }
+        });
+      });
+      const nextIds = new Set();
+      ((nextProgram && nextProgram.workouts) || []).forEach(w => {
+        (w.items || []).forEach(it => {
+          if (it.exerciseId) nextIds.add(it.exerciseId);
+        });
+      });
+
+      const kept = [];
+      const rotatedOut = [];
+      prevIds.forEach(id => {
+        const ex = EX_MAP[id];
+        if (!ex) return;
+        if (nextIds.has(id)) {
+          const r = decisions.keepReasons[id] || { type: 'kept', label: 'mantido para continuidade' };
+          kept.push({ id, name: ex.name, reason: r.label, type: r.type, from: r.from || null, to: r.to || null });
+        } else {
+          const r = decisions.rotateReasons[id] || { type: 'variety', label: 'variação de estímulo' };
+          rotatedOut.push({ id, name: ex.name, reason: r.label, type: r.type });
+        }
+      });
+
+      const added = [...nextIds].filter(id => !prevSeen.has(id)).map(id => EX_MAP[id]?.name).filter(Boolean);
+
+      // Build natural 2-paragraph Portuguese prose for offline / no-API-key fallback
+      const progressedNames = kept.filter(k => k.type === 'progressed').map(k => `${k.name} (${k.from} para ${k.to} kg)`);
+      const pinnedNames = kept.filter(k => k.type === 'pinned').map(k => k.name);
+      const toleratedNames = kept.filter(k => k.type === 'tolerated').map(k => k.name);
+      const stableNames = kept.filter(k => k.type === 'stable').map(k => k.name);
+      const otherKeptNames = kept.filter(k => k.type === 'kept').map(k => k.name);
+
+      const p1Parts = [];
+      if (progressedNames.length) p1Parts.push(`mantivemos ${joinNaturalPtBR(progressedNames)} porque ${progressedNames.length === 1 ? 'teve' : 'tiveram'} evolução real de carga`);
+      if (pinnedNames.length) p1Parts.push(`${joinNaturalPtBR(pinnedNames)} por ${pinnedNames.length === 1 ? 'estar fixado' : 'estarem fixados'} por você`);
+      if (toleratedNames.length) p1Parts.push(`${joinNaturalPtBR(toleratedNames)} ${toleratedNames.length === 1 ? 'por estar bem tolerado' : 'por estarem bem tolerados'}`);
+      if (stableNames.length) p1Parts.push(`${joinNaturalPtBR(stableNames)}, que ${stableNames.length === 1 ? 'segue estável' : 'seguem estáveis'} sem sinal de platô`);
+      if (otherKeptNames.length && !p1Parts.length) p1Parts.push(`mantivemos ${joinNaturalPtBR(otherKeptNames)} para preservar a estrutura do treino`);
+
+      const p1 = p1Parts.length
+        ? `No Ciclo ${nextCycle}, ${joinNaturalPtBR(p1Parts)}. Assim você continua colhendo resultado nos movimentos que já estão funcionando bem.`
+        : `No Ciclo ${nextCycle}, renovamos as variações dentro dos mesmos grupos musculares para manter o equilíbrio e trazer estímulos novos.`;
+
+      const avoidedNames = rotatedOut.filter(r => r.type === 'avoided').map(r => r.name);
+      const plateauNames = rotatedOut.filter(r => r.type === 'plateau').map(r => r.name);
+      const varietyNames = rotatedOut.filter(r => r.type === 'variety').map(r => r.name);
+
+      const p2Parts = [];
+      if (avoidedNames.length) p2Parts.push(`${avoidedNames.length === 1 ? 'substituímos' : 'substituímos'} ${joinNaturalPtBR(avoidedNames)}, que você marcou para evitar`);
+      if (plateauNames.length) p2Parts.push(`trocamos ${joinNaturalPtBR(plateauNames)} após sinal de platô provável`);
+      if (varietyNames.length) {
+        const preview = varietyNames.length > 4 ? `${varietyNames.slice(0, 4).join(', ')} e outros acessórios` : joinNaturalPtBR(varietyNames);
+        p2Parts.push(`giramos ${preview} apenas para variar o estímulo muscular`);
+      }
+
+      const p2 = p2Parts.length
+        ? `Por outro lado, ${joinNaturalPtBR(p2Parts)}. Todas as suas cargas registradas e o histórico continuam salvos normalmente.`
+        : `Nenhum exercício precisou sair por desconforto ou estagnação. Seu histórico e suas cargas continuam preservados.`;
+
+      const offlineText = `${p1}\n\n${p2}`;
+      return {
+        cycleNumber: nextCycle,
+        prevCycle: Math.max(1, nextCycle - 1),
+        date: new Date().toISOString(),
+        kept,
+        rotatedOut,
+        added,
+        offlineText,
+        text: offlineText,
+        source: 'local',
+        dismissed: false
+      };
+    }
+
+    function dismissLastCycleReport() {
+      if (state.lastCycleReport) {
+        state.lastCycleReport.dismissed = true;
+        saveState();
+        render();
+      }
+    }
+
+    async function enhanceCycleReportWithAI(report) {
+      if (!report || !state.apiKey || !state.apiKey.trim()) return;
+      const keptTxt = report.kept.map(k => `- ${k.name}: ${k.reason}`).join('\n') || 'nenhum';
+      const rotTxt = report.rotatedOut.map(r => `- ${r.name}: ${r.reason}`).join('\n') || 'nenhum';
+      const prompt = `Explique em português do Brasil, de forma natural, direta e amigável (exatamente 2 parágrafos curtos, 3 a 5 linhas no total, sem listas nem bullets), as escolhas da transição para o Ciclo ${report.cycleNumber}.\n\nMantidos:\n${keptTxt}\n\nGirados:\n${rotTxt}`;
+      const models = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
+      for (const model of models) {
+        try {
+          const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(state.apiKey.trim())}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: 'Você é o Coach do Gym4Me. Fale com clareza e calor humano, em texto corrido natural, sem inventar dados que não estejam no resumo.' }] },
+              contents: [{ role: 'user', parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 0.35 }
+            })
+          });
+          if (!resp.ok) continue;
+          const data = await resp.json();
+          const aiText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+          if (aiText && state.lastCycleReport && state.lastCycleReport.cycleNumber === report.cycleNumber) {
+            state.lastCycleReport.text = aiText;
+            state.lastCycleReport.source = 'gemini';
+            // Update the latest cycle summary message in chat if it matches
+            for (let i = state.chat.length - 1; i >= 0; i--) {
+              if (state.chat[i].role === 'coach' && state.chat[i].cycleReportNumber === report.cycleNumber) {
+                state.chat[i].text = `Ciclo ${report.cycleNumber} pronto!\n\n${aiText}`;
+                break;
+              }
+            }
+            saveState();
+            if (state.activeTab === 'programa' || state.activeTab === 'coach') render();
+            return;
+          }
+        } catch (_) {}
+      }
+    }
+
     function applySetup(e) {
       e.preventDefault();
       const fd = new FormData(e.target);
@@ -5668,11 +5945,19 @@ Contexto do treino e do programa: ${contextSummary}`;
       const prevHistory = Array.isArray(state.cycleHistoryIds) ? state.cycleHistoryIds : (state.lastCycleExerciseIds ? [state.lastCycleExerciseIds] : []);
       const nextHistory = [currentIds, ...prevHistory].slice(0, 2);
       const recentIds = [...new Set(nextHistory.flat())];
-      const nextCycle = ((state.program && state.program.cycleNumber) || 1) + 1;
+      const prevProgram = state.program;
+      const nextCycle = ((prevProgram && prevProgram.cycleNumber) || 1) + 1;
+      const exHistMap = getExerciseHistoryMap();
+      const decisions = analyzeCycleDecisions(prevProgram, exHistMap, profile, state.exerciseFeedback, state.pinnedExercises);
       state.cycleHistoryIds = nextHistory;
       state.lastCycleExerciseIds = currentIds;
       state.profile = profile;
-      state.program = generateProgram(profile, excludedIds, recentIds, nextCycle);
+      state.program = generateProgram(profile, excludedIds, recentIds, nextCycle, {
+        keepIds: decisions.keepIds,
+        rotatePriorityIds: decisions.rotatePriorityIds
+      });
+      const cycleReport = buildCycleTransitionReport(prevProgram, state.program, decisions, nextCycle);
+      state.lastCycleReport = cycleReport;
       state.activeWorkoutChecks = {};
       state.sessionOverrides = {};
       state.lastSwapUndo = null;
@@ -5681,7 +5966,8 @@ Contexto do treino e do programa: ${contextSummary}`;
       state.selectedWorkoutCode = state.program.workouts[0].code;
       state.chat.push({
         role: 'coach',
-        text: `Ciclo ${nextCycle} criado: ${state.program.splitName} (${profile.days}x/sem · ${profile.level} · ${profile.goal}${profile.volumeMode === 'enxuto' ? ' · Enxuto' : ''}). Variações rotacionadas dentro das mesmas subdivisões musculares; histórico e cargas foram preservados!`
+        cycleReportNumber: nextCycle,
+        text: `Ciclo ${nextCycle} criado: ${state.program.splitName} (${profile.days}x/sem · ${profile.level} · ${profile.goal}${profile.volumeMode === 'enxuto' ? ' · Enxuto' : ''}).\n\n${cycleReport.text}`
       });
       _ttsWarnedOnce = false;
       _ttsConfirmedOnce = false;
@@ -5689,6 +5975,9 @@ Contexto do treino e do programa: ${contextSummary}`;
       closeModal();
       showToast(`Ciclo ${nextCycle} — ${state.program.splitName} criado!`, 'success');
       switchTab('programa');
+      if (state.apiKey && state.apiKey.trim()) {
+        enhanceCycleReportWithAI(cycleReport);
+      }
     }
 
     function openSwapPickerForWorkout(workoutCode) {
