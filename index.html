@@ -3790,12 +3790,19 @@ Responda APENAS um JSON válido neste formato exato:
               ? `<button onclick="applyCoachProposal('today')" class="flex-1 min-w-[140px] py-2 px-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold">
                   Fazer Treino ${escapeHtml(prop.targetWorkoutCode)} hoje
                 </button>`
-              : `${!prop.allWorkoutsMap ? `<button onclick="applyCoachProposal('today')" class="flex-1 min-w-[120px] py-2 px-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold">
-                  Aplicar só hoje
-                </button>` : ''}
-                <button onclick="applyCoachProposal('program')" class="flex-1 min-w-[120px] py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold">
-                  Aplicar no programa
-                </button>`}
+              : prop.isPauseToday
+                ? `${prop.altWorkoutCode ? `<button onclick="switchWorkoutFromCoach('${escapeHtml(prop.altWorkoutCode)}')" class="flex-1 min-w-[140px] py-2 px-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold">
+                    Puxar Treino ${escapeHtml(prop.altWorkoutCode)} hoje
+                  </button>` : ''}
+                  <button onclick="applyCoachProposal('today')" class="flex-1 min-w-[120px] py-2 px-3 rounded-xl ${prop.altWorkoutCode ? 'bg-slate-900 hover:bg-slate-800' : 'bg-brand-600 hover:bg-brand-700'} text-white text-[11px] font-bold">
+                    Manter ${escapeHtml(prop.workoutCode)} adaptado (~${prop.newMin} min)
+                  </button>`
+                : `${!prop.allWorkoutsMap ? `<button onclick="applyCoachProposal('today')" class="flex-1 min-w-[120px] py-2 px-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold">
+                    Aplicar só hoje
+                  </button>` : ''}
+                  <button onclick="applyCoachProposal('program')" class="flex-1 min-w-[120px] py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold">
+                    Aplicar no programa
+                  </button>`}
             <button onclick="cancelCoachProposal()" class="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold">
               Cancelar
             </button>
@@ -3913,6 +3920,21 @@ Responda APENAS um JSON válido neste formato exato:
         newUseBisets: true,
         nextItems
       };
+    }
+
+    function switchWorkoutFromCoach(code) {
+      const destW = (state.program?.workouts || []).find(w => String(w.code).toUpperCase() === String(code || '').toUpperCase());
+      if (!destW) return;
+      state.selectedWorkoutCode = destW.code;
+      state.tab = 'hoje';
+      state.chat.push({
+        role: 'coach',
+        text: `Pronto! Puxei o Treino ${destW.code} (${destW.title}) para hoje. O treino anterior continua salvo no seu programa para quando você se sentir melhor.`
+      });
+      showToast(`Treino ${destW.code} selecionado para hoje!`, 'success');
+      state.pendingCoachProposal = null;
+      saveState();
+      render();
     }
 
     function applyCoachProposal(scope) {
@@ -4300,7 +4322,27 @@ Responda APENAS um JSON válido neste formato exato:
         const sumParts = [];
         if (paused.length) sumParts.push(`Pausar ${paused.length}`);
         if (addedItems.length) sumParts.push(`+${addedItems.length} complementar(es)`);
+        // Suggest an alternative workout not trained today/yesterday
+        const nowD = new Date();
+        const todayMs = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate()).getTime();
+        const recentCodes = new Set((state.history || []).filter(h => {
+          const hd = new Date(h.date);
+          const hMs = new Date(hd.getFullYear(), hd.getMonth(), hd.getDate()).getTime();
+          return Math.round((todayMs - hMs) / 86400000) <= 1;
+        }).map(h => String(h.code || '').toUpperCase()));
+        const others = (state.program?.workouts || []).filter(w => w.code !== workout.code);
+        let altW = null;
+        if (intent.target_workout_code) {
+          const tc = String(intent.target_workout_code).trim().toUpperCase();
+          altW = others.find(w => String(w.code).toUpperCase() === tc && !recentCodes.has(tc)) || null;
+        }
+        if (!altW && paused.length >= 2) {
+          altW = others.find(w => !recentCodes.has(String(w.code).toUpperCase())) || null;
+        }
         return {
+          isPauseToday: true,
+          altWorkoutCode: altW ? altW.code : null,
+          altWorkoutTitle: altW ? altW.title : null,
           workoutCode: workout.code,
           summary: `${sumParts.join(' · ')} hoje`,
           rationale: intent.reason || 'Prévia montada com base no seu relato para reduzir a sobrecarga nos movimentos que podem agravar o incômodo hoje.',
