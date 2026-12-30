@@ -7083,11 +7083,11 @@ Contexto do treino e do programa: ${contextSummary}`;
       }
 
       try {
-        const audioUrl = await fetchGeminiTtsUrl(text, voiceName, key);
+        const audioUrl = await fetchGeminiTtsUrl(text, voiceName, key, { timeoutMs: 4500 });
         if (mySeq !== _ttsSeq || !state.focusVoice) return;
         if (!_ttsConfirmedOnce) {
           _ttsConfirmedOnce = true;
-          showToast(`Voz IA ativa (${_ttsLastModel || 'Gemini'} · ${voiceName})`, 'success');
+          showToast(`Voz IA ativa (${voiceName})`, 'success');
         }
         await playFocusAudioUrl(audioUrl, mySeq);
       } catch (err) {
@@ -7101,20 +7101,24 @@ Contexto do treino e do programa: ${contextSummary}`;
       }
     }
 
-    async function fetchGeminiTtsUrl(text, voiceName, key) {
+    async function fetchGeminiTtsUrl(text, voiceName, key, opts = {}) {
       const cacheKey = `${voiceName}|${text}`;
       if (_ttsCache.has(cacheKey)) return _ttsCache.get(cacheKey);
       if (_ttsInFlight.has(cacheKey)) return _ttsInFlight.get(cacheKey);
+      const timeoutMs = Number(opts && opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : 10000;
       const prompt = text;
       const work = (async () => {
         const models = ['gemini-2.5-flash-preview-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview'];
         let lastErr = null;
         for (const model of models) {
+          const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, timeoutMs) : null;
           try {
             const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
             const res = await fetch(url, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
+              signal: ctrl ? ctrl.signal : undefined,
               body: JSON.stringify({
                 contents: [{ parts: [{ text: prompt }] }],
                 generationConfig: {
@@ -7127,6 +7131,7 @@ Contexto do treino e do programa: ${contextSummary}`;
                 }
               })
             });
+            if (timer) clearTimeout(timer);
             if (!res.ok) {
               let detail = '';
               try {
@@ -7152,7 +7157,8 @@ Contexto do treino e do programa: ${contextSummary}`;
             _ttsLastModel = model;
             return audioUrl;
           } catch (e) {
-            lastErr = e;
+            if (timer) clearTimeout(timer);
+            lastErr = (e && e.name === 'AbortError') ? new Error('tempo esgotado') : e;
           }
         }
         throw lastErr || new Error('TTS falhou');
@@ -7202,6 +7208,12 @@ Contexto do treino e do programa: ${contextSummary}`;
         _ttsConfirmedOnce = false;
         try { getFocusAudioContext(); } catch (_) {}
         speakFocusText('Aviso por voz ativado.');
+        if (_focus.open) {
+          const curIdx = _focus.pendingIndex;
+          if (curIdx >= 0 && curIdx < _focus.queue.length) prefetchFocusNextVoice(curIdx);
+          const upIdx = findNextUncheckedIndex(curIdx + 1);
+          if (upIdx !== -1) prefetchFocusNextVoice(upIdx);
+        }
       } else {
         stopFocusSpeech();
       }
@@ -7343,6 +7355,10 @@ Contexto do treino e do programa: ${contextSummary}`;
         _focus.phase = 'set';
         _focus.pendingIndex = nextIdx;
         startActiveWorkoutClock(workout.code);
+        if (state.focusVoice) {
+          try { getFocusAudioContext(); } catch (_) {}
+          prefetchFocusNextVoice(nextIdx);
+        }
         const upcomingIdx = findNextUncheckedIndex(nextIdx + 1);
         if (upcomingIdx !== -1) prefetchFocusNextVoice(upcomingIdx);
       }
@@ -7461,8 +7477,17 @@ Contexto do treino e do programa: ${contextSummary}`;
       stopFocusRestTimer();
       _focus.phase = 'set';
       renderFocusMode();
-      if (fromTimerEnd) playTimerDoneAlert();
-      announceFocusStepOnce(_focus.pendingIndex);
+      if (fromTimerEnd) {
+        playTimerDoneAlert();
+        const targetIdx = _focus.pendingIndex;
+        setTimeout(() => {
+          if (_focus.open && _focus.phase === 'set' && _focus.pendingIndex === targetIdx) {
+            announceFocusStepOnce(targetIdx);
+          }
+        }, 250);
+      } else {
+        announceFocusStepOnce(_focus.pendingIndex);
+      }
       const upcomingIdx = findNextUncheckedIndex(_focus.pendingIndex + 1);
       if (upcomingIdx !== -1) prefetchFocusNextVoice(upcomingIdx);
     }
