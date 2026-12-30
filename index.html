@@ -874,7 +874,7 @@
     ]);
     const LUMBAR_WARN_CAUTION = new Set([
       'terra_trap_bar', 'stiff_halter', 'stiff_smith', 'stiff_unilat',
-      'leg_press_45', 'agach_hack', 'agach_smith', 'agach_sumo', 'agach_sumo_smith',
+      'leg_press_45', 'leg_press_unilat', 'leg_press_alto', 'sumo_leg_press', 'agach_hack', 'agach_smith', 'agach_sumo', 'agach_sumo_smith',
       'encolhimento_barra', 'abd_infra_barra'
     ]);
 
@@ -1440,6 +1440,7 @@
           const id = e.id || e.exerciseId;
           const w = Number(e.weight);
           if (!id || !Number.isFinite(w) || w <= 0) continue;
+          if (e.weightSource === 'assumed' || e.weightSource === 'none') continue;
           if (!seriesByEx[id]) seriesByEx[id] = [];
           seriesByEx[id].push(w);
         }
@@ -1556,21 +1557,7 @@
         const t = pickPartner(s, leftTrapOrLow);
         if (t) addPair(s, t);
       }
-      const remShoulders = leftShoulders.filter(it => !used.has(it.uid));
-      for (const s of remShoulders) {
-        if (used.has(s.uid)) continue;
-        const es = EX_MAP[s.exerciseId];
-        const partner = remShoulders.find(it => {
-          if (used.has(it.uid) || it.uid === s.uid) return false;
-          const ei = EX_MAP[it.exerciseId];
-          return ei && es && ei.sub !== es.sub && (Number(it.sets) || 0) === (Number(s.sets) || 0);
-        }) || remShoulders.find(it => {
-          if (used.has(it.uid) || it.uid === s.uid) return false;
-          const ei = EX_MAP[it.exerciseId];
-          return ei && es && ei.sub !== es.sub;
-        });
-        if (partner) addPair(s, partner);
-      }
+      // Do not auto-pair two Ombros exercises in the same bi-set
       return { pairs, metaByUid };
     }
 
@@ -2092,8 +2079,18 @@
       if (!target) return;
       if (!state.sessionOverrides) state.sessionOverrides = {};
 
+      const baseW = state.program.workouts.find(w => w.code === workoutCode);
+      if (!baseW) return;
+      const prevItems = (state.sessionOverrides[workoutCode] && Array.isArray(state.sessionOverrides[workoutCode].items))
+        ? state.sessionOverrides[workoutCode].items
+        : baseW.items;
+
       if (primary && target.id === primary.id) {
         if (state.sessionOverrides[workoutCode] && state.sessionOverrides[workoutCode].locationId) {
+          (baseW.items || []).forEach(it => {
+            const prev = (prevItems || []).find(p => p.uid === it.uid);
+            if (!prev || prev.exerciseId !== it.exerciseId) delete state.activeWorkoutChecks[it.uid];
+          });
           delete state.sessionOverrides[workoutCode];
           saveState();
           showToast(`Voltando para ${primary.name} (ficha principal).`, 'info');
@@ -2102,9 +2099,11 @@
         return;
       }
 
-      const baseW = state.program.workouts.find(w => w.code === workoutCode);
-      if (!baseW) return;
       const { nextItems, swapped } = adaptWorkoutForLocation(baseW, target);
+      nextItems.forEach(it => {
+        const prev = (prevItems || []).find(p => p.uid === it.uid);
+        if (!prev || prev.exerciseId !== it.exerciseId) delete state.activeWorkoutChecks[it.uid];
+      });
       state.sessionOverrides[workoutCode] = {
         items: nextItems,
         locationId: target.id,
@@ -3251,6 +3250,7 @@ Responda APENAS um JSON válido neste formato exato:
         if (!ex) continue;
         const checks = state.activeWorkoutChecks[it.uid] || [];
         const checkedCount = checks.filter(Boolean).length;
+        if (it.unavailableAtLoc && effectiveMode === 'full' && checkedCount === 0) continue;
         const doneSets = effectiveMode === 'marked' ? checkedCount : (Number(it.sets) || 0);
         if (doneSets <= 0) continue;
 
@@ -3961,7 +3961,7 @@ Responda APENAS um JSON válido neste formato exato:
         }
         state.chat.push({
           role: 'coach',
-          text: `Pronto! Atualizei ${count} treino(s) no seu programa fixo trocando os exercícios com aviso lombar por equivalentes seguros. Se não gostar de algum, basta trocar manualmente no card.`
+          text: `Pronto! Atualizei ${count} treino(s) no seu programa fixo trocando os exercícios com aviso lombar por opções sem alerta lombar mapeado. Se não gostar de algum, basta trocar manualmente no card.`
         });
         showToast('Trocas lombares aplicadas no programa!', 'success');
         state.pendingCoachProposal = null;
@@ -4233,8 +4233,8 @@ Responda APENAS um JSON válido neste formato exato:
           workoutCode: workout.code,
           summary: `Trocar ${changes.length} exercício(s) com aviso lombar`,
           rationale: allProgram
-            ? 'Sugeri equivalentes seguros (mesmo grupo muscular, sem alerta lombar, priorizando os com Short). Se não gostar de algum, você pode trocar manualmente no card depois.'
-            : `Sugeri equivalentes seguros só para o Treino ${workout.code}. Se quiser, aplique no programa inteiro ou apenas hoje.`,
+            ? 'Sugeri opções sem alerta lombar mapeado (mesmo grupo muscular, priorizando os com Short; avalie sua tolerância individual). Se não gostar de algum, você pode trocar manualmente no card depois.'
+            : `Sugeri opções sem alerta lombar mapeado só para o Treino ${workout.code} (avalie sua tolerância individual). Se quiser, aplique no programa inteiro ou apenas hoje.`,
           changes: changes.slice(0, 12),
           warnings,
           origMin,
@@ -4868,6 +4868,7 @@ Contexto do treino e do programa: ${contextSummary}`;
             weight: w,
             reps: e.reps || '',
             sets: e.sets || 0,
+            weightSource: e.weightSource || 'legacy',
             e1rm: (ex && ex.isIsometric) ? 0 : estimateE1RM(w, e.reps)
           });
         });
@@ -4881,7 +4882,7 @@ Contexto do treino e do programa: ${contextSummary}`;
       Object.entries(exMap).forEach(([exId, logs]) => {
         const ex = EX_MAP[exId];
         if (!ex || ex.isIsometric) return;
-        const withWeight = logs.filter(l => l.weight > 0);
+        const withWeight = logs.filter(l => l.weight > 0 && l.weightSource !== 'assumed' && l.weightSource !== 'none');
         if (withWeight.length >= 2 && withWeight[withWeight.length - 1].weight > withWeight[0].weight) {
           progressedCount++;
         }
@@ -6921,6 +6922,8 @@ Contexto do treino e do programa: ${contextSummary}`;
     function buildFocusQueue(workout, bisetOn, bisetInfo) {
       const queue = [];
       if (!workout || !Array.isArray(workout.items)) return queue;
+      const origWorkoutItems = workout.items;
+      workout = { ...workout, items: origWorkoutItems.filter(it => !it.unavailableAtLoc) };
       const usedUids = new Set();
       const pushSet = (it, setIdx, restSec, pairLetter, pairRole, partnerName) => {
         queue.push({
