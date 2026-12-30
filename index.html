@@ -3685,7 +3685,7 @@ Responda APENAS um JSON válido neste formato exato:
             </p>
           </div>
 
-          ${(state.lastCycleReport && !state.lastCycleReport.dismissed && state.lastCycleReport.cycleNumber === state.program.cycleNumber) ? `
+          ${(state.lastCycleReport && !state.lastCycleReport.dismissed && state.lastCycleReport.cycleNumber > 1 && state.lastCycleReport.cycleNumber === state.program.cycleNumber) ? `
           <div class="bg-indigo-50/70 rounded-2xl border border-indigo-200 p-4 shadow-sm">
             <div class="flex items-start justify-between gap-2 mb-2">
               <div class="flex items-center gap-1.5">
@@ -5946,36 +5946,49 @@ Contexto do treino e do programa: ${contextSummary}`;
       const nextHistory = [currentIds, ...prevHistory].slice(0, 2);
       const recentIds = [...new Set(nextHistory.flat())];
       const prevProgram = state.program;
-      const nextCycle = ((prevProgram && prevProgram.cycleNumber) || 1) + 1;
-      const exHistMap = getExerciseHistoryMap();
-      const decisions = analyzeCycleDecisions(prevProgram, exHistMap, profile, state.exerciseFeedback, state.pinnedExercises);
-      state.cycleHistoryIds = nextHistory;
-      state.lastCycleExerciseIds = currentIds;
+      const prevCycle = (prevProgram && prevProgram.cycleNumber) || 1;
+      const prevMeso = getMesocycleInfo();
+      const isRealCycleTransition = !!prevMeso.needsReview;
+      const nextCycle = isRealCycleTransition ? (prevCycle + 1) : prevCycle;
+      let cycleReport = null;
+
       state.profile = profile;
-      state.program = generateProgram(profile, excludedIds, recentIds, nextCycle, {
-        keepIds: decisions.keepIds,
-        rotatePriorityIds: decisions.rotatePriorityIds
-      });
-      const cycleReport = buildCycleTransitionReport(prevProgram, state.program, decisions, nextCycle);
-      state.lastCycleReport = cycleReport;
+      if (isRealCycleTransition) {
+        const exHistMap = getExerciseHistoryMap();
+        const decisions = analyzeCycleDecisions(prevProgram, exHistMap, profile, state.exerciseFeedback, state.pinnedExercises);
+        state.cycleHistoryIds = nextHistory;
+        state.lastCycleExerciseIds = currentIds;
+        state.program = generateProgram(profile, excludedIds, recentIds, nextCycle, {
+          keepIds: decisions.keepIds,
+          rotatePriorityIds: decisions.rotatePriorityIds
+        });
+        cycleReport = buildCycleTransitionReport(prevProgram, state.program, decisions, nextCycle);
+        state.lastCycleReport = cycleReport;
+      } else {
+        state.program = generateProgram(profile, excludedIds, [], nextCycle);
+        state.lastCycleReport = null;
+      }
       state.activeWorkoutChecks = {};
       state.sessionOverrides = {};
       state.lastSwapUndo = null;
       lastInteractedUid = null;
       expandedCompletedUids = new Set();
       state.selectedWorkoutCode = state.program.workouts[0].code;
-      state.chat.push({
+      state.chat.push(isRealCycleTransition ? {
         role: 'coach',
         cycleReportNumber: nextCycle,
         text: `Ciclo ${nextCycle} criado: ${state.program.splitName} (${profile.days}x/sem · ${profile.level} · ${profile.goal}${profile.volumeMode === 'enxuto' ? ' · Enxuto' : ''}).\n\n${cycleReport.text}`
+      } : {
+        role: 'coach',
+        text: `Programa atualizado: ${state.program.splitName} (${profile.days}x/sem · ${profile.level} · ${profile.goal}${profile.volumeMode === 'enxuto' ? ' · Enxuto' : ''}). Histórico e cargas preservados!`
       });
       _ttsWarnedOnce = false;
       _ttsConfirmedOnce = false;
       saveState();
       closeModal();
-      showToast(`Ciclo ${nextCycle} — ${state.program.splitName} criado!`, 'success');
+      showToast(isRealCycleTransition ? `Ciclo ${nextCycle} — ${state.program.splitName} criado!` : `Programa atualizado — ${state.program.splitName}!`, 'success');
       switchTab('programa');
-      if (state.apiKey && state.apiKey.trim()) {
+      if (isRealCycleTransition && cycleReport && state.apiKey && state.apiKey.trim()) {
         enhanceCycleReportWithAI(cycleReport);
       }
     }
