@@ -3775,12 +3775,16 @@ Responda APENAS um JSON válido neste formato exato:
             </button>
           ` : ''}
           <div class="flex flex-wrap gap-1.5 pt-0.5">
-            ${!prop.allWorkoutsMap ? `<button onclick="applyCoachProposal('today')" class="flex-1 min-w-[120px] py-2 px-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold">
-              Aplicar só hoje
-            </button>` : ''}
-            <button onclick="applyCoachProposal('program')" class="flex-1 min-w-[120px] py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold">
-              Aplicar no programa
-            </button>
+            ${prop.isSwitchWorkout
+              ? `<button onclick="applyCoachProposal('today')" class="flex-1 min-w-[140px] py-2 px-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold">
+                  Fazer Treino ${escapeHtml(prop.targetWorkoutCode)} hoje
+                </button>`
+              : `${!prop.allWorkoutsMap ? `<button onclick="applyCoachProposal('today')" class="flex-1 min-w-[120px] py-2 px-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold">
+                  Aplicar só hoje
+                </button>` : ''}
+                <button onclick="applyCoachProposal('program')" class="flex-1 min-w-[120px] py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold">
+                  Aplicar no programa
+                </button>`}
             <button onclick="cancelCoachProposal()" class="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold">
               Cancelar
             </button>
@@ -3926,6 +3930,22 @@ Responda APENAS um JSON válido neste formato exato:
         saveState();
         render();
         scrollChatBottom();
+        return;
+      }
+
+      if (prop.isSwitchWorkout && prop.targetWorkoutCode) {
+        const destW = state.program.workouts.find(w => w.code === prop.targetWorkoutCode);
+        if (!destW) return;
+        state.selectedWorkoutCode = destW.code;
+        state.tab = 'hoje';
+        state.chat.push({
+          role: 'coach',
+          text: `Pronto! Puxei o Treino ${destW.code} (${destW.title}) para hoje. O treino anterior continua pendente no seu programa para quando você se sentir melhor.`
+        });
+        showToast(`Treino ${destW.code} selecionado para hoje!`, 'success');
+        state.pendingCoachProposal = null;
+        saveState();
+        render();
         return;
       }
 
@@ -4187,6 +4207,30 @@ Responda APENAS um JSON válido neste formato exato:
         };
       }
 
+      if (intent.action === 'switch_workout' && intent.target_workout_code) {
+        const tCode = String(intent.target_workout_code).trim().toUpperCase();
+        const destW = (state.program?.workouts || []).find(w => String(w.code).toUpperCase() === tCode);
+        if (!destW || destW.code === workout.code) return null;
+        const destMin = estimateWorkoutMinutes(destW, !!state.bisetMode);
+        const destMuscles = [...new Set((destW.items || []).map(it => EX_MAP[it.exerciseId]?.muscle).filter(Boolean))].join(', ');
+        return {
+          isSwitchWorkout: true,
+          targetWorkoutCode: destW.code,
+          workoutCode: workout.code,
+          summary: `Trocar para Treino ${destW.code} hoje`,
+          rationale: intent.reason || `Puxar o Treino ${destW.code} (${destW.title}) para hoje preserva o volume da sessão sem sobrecarregar a região dolorida.`,
+          changes: [{
+            label: `Treino ${destW.code} (${destW.items.length} exercícios)`,
+            detail: `${destW.title} — foco em ${destMuscles}`
+          }],
+          warnings: [`O Treino ${workout.code} continua salvo no programa para você retomar quando estiver melhor.`],
+          origMin,
+          newMin: destMin,
+          newUseBisets: !!state.bisetMode,
+          nextItems: []
+        };
+      }
+
       if (intent.action === 'pause_exercises' || intent.action === 'shoulder_care') {
         const requestedIds = Array.isArray(intent.pause_exercise_ids)
           ? new Set(intent.pause_exercise_ids.map(id => String(id || '').trim()).filter(Boolean))
@@ -4201,9 +4245,23 @@ Responda APENAS um JSON válido neste formato exato:
             return ex && (ex.muscle === 'Ombros' || (includeChest && ex.muscle === 'Peitoral'));
           });
         }
-        if (!paused.length) return null;
+        const addIdsRaw = Array.isArray(intent.add_exercise_ids)
+          ? intent.add_exercise_ids.map(id => String(id || '').trim()).filter(Boolean)
+          : [];
+        if (!paused.length && !addIdsRaw.length) return null;
         const pausedIds = new Set(paused.map(it => it.exerciseId));
         const kept = origItems.filter(it => !pausedIds.has(it.exerciseId)).map(it => ({ ...it }));
+        const keptIdSet = new Set(kept.map(it => it.exerciseId));
+        const addedItems = [];
+        for (const aid of addIdsRaw) {
+          const ex = EX_MAP[aid];
+          if (ex && !keptIdSet.has(aid) && !pausedIds.has(aid)) {
+            const item = { exerciseId: aid, sets: 3, reps: '12-15', rest: 60 };
+            kept.push(item);
+            addedItems.push(item);
+            keptIdSet.add(aid);
+          }
+        }
         if (!kept.length) return null;
         const chestRemaining = kept.filter(it => EX_MAP[it.exerciseId]?.muscle === 'Peitoral');
         const newMin = estimateWorkoutMinutes({ ...workout, items: kept }, origUseBisets);
@@ -4217,15 +4275,24 @@ Responda APENAS um JSON válido neste formato exato:
           label: `Pausados (${names.length} de ${m})`,
           detail: names.join(', ')
         }));
+        if (addedItems.length) {
+          changes.push({
+            label: `Adicionados hoje (${addedItems.length})`,
+            detail: addedItems.map(it => EX_MAP[it.exerciseId].name).join(', ')
+          });
+        }
         const warnings = [];
         if (intent.action === 'shoulder_care' && chestRemaining.length) {
           warnings.push(`Atenção em Peitoral restante (${chestRemaining.map(it => EX_MAP[it.exerciseId].name).join(', ')}): também recruta o ombro — reduza amplitude/carga ou pule se incomodar.`);
         }
         warnings.push('Se sentir dor aguda, estalo doloroso, formigamento ou perda de força, pare o movimento e procure avaliação profissional.');
+        const sumParts = [];
+        if (paused.length) sumParts.push(`Pausar ${paused.length}`);
+        if (addedItems.length) sumParts.push(`+${addedItems.length} complementar(es)`);
         return {
           workoutCode: workout.code,
-          summary: `Pausar ${paused.length} exercício(s) hoje`,
-          rationale: intent.reason || 'Prévia montada com base no seu relato para reduzir a sobrecarga nos movimentos que podem agravar o incômodo hoje, mantendo os demais exercícios da sessão.',
+          summary: `${sumParts.join(' · ')} hoje`,
+          rationale: intent.reason || 'Prévia montada com base no seu relato para reduzir a sobrecarga nos movimentos que podem agravar o incômodo hoje.',
           changes,
           warnings,
           origMin,
@@ -4364,7 +4431,7 @@ Responda APENAS um JSON válido neste formato exato:
           <div class="flex items-center gap-1.5 overflow-x-auto hide-scrollbar pb-0.5">
             <button onclick="sendCoachQuick('Só tenho 30 min hoje')" class="shrink-0 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:border-brand-500">Só tenho 30 min hoje</button>
             <button onclick="sendCoachQuick('Trocar todos os exercícios com aviso de lombar')" class="shrink-0 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:border-brand-500">Trocar avisos lombares</button>
-            <button onclick="sendCoachQuick('Ombro sensível hoje')" class="shrink-0 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:border-brand-500">Ombro sensível hoje</button>
+            <button onclick="sendCoachQuick('Estou com dor hoje')" class="shrink-0 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:border-brand-500">Estou com dor hoje</button>
             <button onclick="sendCoachQuick('Explique os estímulos do meu programa atual')" class="shrink-0 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:border-brand-500">Estímulos do treino</button>
             <button onclick="sendCoachQuick('Como progredir carga com segurança?')" class="shrink-0 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:border-brand-500">Progressão de carga</button>
             <button onclick="sendCoachQuick('Quero trocar um exercício do meu treino')" class="shrink-0 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:border-brand-500">Trocar manual</button>
@@ -4416,6 +4483,13 @@ Responda APENAS um JSON válido neste formato exato:
         const isAll = /todos|programa|ciclo|geral|inteiro/.test(low);
         return { action: 'replace_lumbar', scope: isAll ? 'program' : 'today', rawText: text };
       }
+      if (/(estou|tô|to|senti|sentindo).*(dor hoje|com dor)/.test(low) && !/(ombro|joelho|cotovelo|lombar|costas|punho|quadril|tornozelo)/.test(low)) {
+        return {
+          action: 'chat',
+          rawText: text,
+          reply: 'Entendi! Para eu te ajudar a adaptar o treino de hoje com cuidado, me diga:\n1. Em qual região está doendo?\n2. A dor aparece em repouso ou só em algum movimento específico?'
+        };
+      }
       const lastCoachMsg = (state.chat || []).slice(0, -1).reverse().find(m => m.role === 'coach');
       const wasShoulderTriage = !!(lastCoachMsg && /ombro/i.test(lastCoachMsg.text || '') && /levantar o braço|empurrar/i.test(lastCoachMsg.text || ''));
       const hasShoulderDetails = /(levantar|eleva|acima da cabe|empurr|supin|crucifix|voador|flexã|flexao|sim|ambos|dois|todos|tudo)/.test(low);
@@ -4441,41 +4515,102 @@ Responda APENAS um JSON válido neste formato exato:
       return { action: 'chat', rawText: text };
     }
 
+    function buildRecentSessionsContext() {
+      const hist = Array.isArray(state.history) ? state.history.slice(0, 4) : [];
+      if (!hist.length) return 'nenhum treino concluído registrado ainda';
+      const now = new Date();
+      const todayKey = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      return hist.map(h => {
+        const d = new Date(h.date);
+        const dayKey = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+        const diffDays = Math.round((todayKey - dayKey) / 86400000);
+        const when = diffDays <= 0 ? 'hoje' : (diffDays === 1 ? 'ontem' : `há ${diffDays} dias`);
+        const exIds = Array.isArray(h.exercises) ? h.exercises.map(e => e.exerciseId).filter(Boolean) : [];
+        let muscles = [...new Set(exIds.map(id => EX_MAP[id]?.muscle).filter(Boolean))];
+        if (!muscles.length) {
+          const w = (state.program?.workouts || []).find(x => x.code === h.code);
+          muscles = w ? [...new Set((w.items || []).map(it => EX_MAP[it.exerciseId]?.muscle).filter(Boolean))] : [];
+        }
+        const dur = h.durationMin ? `, ${h.durationMin}min` : '';
+        return `${h.code} (${h.title || 'treino'}) — ${when}${dur}${muscles.length ? ' [' + muscles.join('/') + ']' : ''}`;
+      }).join('; ');
+    }
+
+    function buildGeminiContents(historySlice, currentText) {
+      const contents = [];
+      for (const m of (historySlice || [])) {
+        const txt = String(m.text || '').trim();
+        if (!txt) continue;
+        const role = m.role === 'user' ? 'user' : 'model';
+        if (!contents.length && role === 'model') continue;
+        if (contents.length && contents[contents.length - 1].role === role) {
+          contents[contents.length - 1].parts[0].text += '\n' + txt;
+        } else {
+          contents.push({ role, parts: [{ text: txt }] });
+        }
+      }
+      if (contents.length && contents[contents.length - 1].role === 'user') {
+        contents[contents.length - 1].parts[0].text += '\n' + currentText;
+      } else {
+        contents.push({ role: 'user', parts: [{ text: currentText }] });
+      }
+      return contents;
+    }
+
     async function callGeminiStructuredCoach(text, activeWorkout) {
       const exList = activeWorkout.items.map(it => {
         const ex = EX_MAP[it.exerciseId];
         return ex ? `${ex.id}:${ex.name}(${ex.muscle},${it.sets}x${it.reps}${hasLumbarWarning(ex.id) ? ',aviso_lombar' : ''})` : '';
       }).filter(Boolean).join('; ');
+      const otherWorkouts = (state.program?.workouts || []).filter(w => w.code !== activeWorkout.code).map(w => {
+        const ms = [...new Set((w.items || []).map(it => EX_MAP[it.exerciseId]?.muscle).filter(Boolean))].join('/');
+        return `${w.code}:${w.title}(~${estimateWorkoutMinutes(w, !!state.bisetMode)}min, ${ms})`;
+      }).join('; ');
+      const allEx = Object.values(EX_MAP);
+      const lowStressCatalog = [
+        ...allEx.filter(e => e.muscle === 'Core').slice(0, 4),
+        ...allEx.filter(e => e.muscle === 'Panturrilhas' && /sentad|leg|m[aá]quina/i.test(e.name)).slice(0, 3),
+        ...allEx.filter(e => ['Quadríceps', 'Posteriores', 'Adutores', 'Glúteos'].includes(e.muscle) && /cadeira|m[aá]quina|extensora|flexora|abdutora|adutora/i.test(e.name)).slice(0, 5)
+      ].filter((e, i, arr) => arr.findIndex(x => x.id === e.id) === i)
+       .map(e => `${e.id}:${e.name}(${e.muscle})`).join('; ');
       const memText = (state.coachMemory && state.coachMemory.length) ? state.coachMemory.join(' | ') : 'nenhuma';
       const fbItems = Object.entries(state.exerciseFeedback || {}).slice(0, 12).map(([id, v]) => `${EX_MAP[id]?.name || id}:${v.status}`).join(', ');
-      const recentHistory = (state.chat || []).slice(-7, -1).map(m => `${m.role === 'user' ? 'Usuário' : 'Coach'}: ${String(m.text || '').replace(/\n+/g, ' ')}`).join(' || ');
-      const contextSummary = `Treino ativo ${activeWorkout.code} (${activeWorkout.title}), tempo estimado ~${estimateWorkoutMinutes(activeWorkout, !!state.bisetMode)} min. Itens: ${exList}. Perfil: ${state.program.profile.level}, ${state.program.profile.goal}, ${state.program.profile.days}x/sem, alerta lombar: ${state.program.profile?.lumbarCare ? 'sim' : 'não'}. Preferências salvas: ${memText}. Feedback de tolerância: ${fbItems || 'nenhum'}. ${typeof getTrainingInsightsSummary === 'function' ? getTrainingInsightsSummary() : ''}`;
+      const recentSessions = buildRecentSessionsContext();
+      const pendingCycle = (state.program?.workouts || []).filter(w => !(state.program?.completedInCycle || []).includes(w.code)).map(w => w.code).join(', ') || 'nenhum';
+      const contextSummary = `Treino ativo ${activeWorkout.code} (${activeWorkout.title}), tempo estimado ~${estimateWorkoutMinutes(activeWorkout, !!state.bisetMode)} min. Itens: ${exList}. Outros treinos do programa: ${otherWorkouts || 'nenhum'}. Pendentes no ciclo: ${pendingCycle}. Histórico recente de treinos concluídos: ${recentSessions}. Opções de baixo estresse para complementar (IDs reais): ${lowStressCatalog}. Perfil: ${state.program.profile.level}, ${state.program.profile.goal}, ${state.program.profile.days}x/sem, alerta lombar: ${state.program.profile?.lumbarCare ? 'sim' : 'não'}. Preferências salvas: ${memText}. Feedback de tolerância: ${fbItems || 'nenhum'}. ${typeof getTrainingInsightsSummary === 'function' ? getTrainingInsightsSummary() : ''}`;
 
-      const systemPrompt = `Você é o Coach IA do Gym4Me. Você NUNCA inventa exercícios fora da lista "Itens" — você analisa biomecânica e histórico da conversa para responder com inteligência e acionar o motor determinístico do app.
+      const systemPrompt = `Você é o Coach IA do Gym4Me. Você analisa biomecânica e o diálogo real com o usuário para tomar decisões inteligentes e acionar o motor determinístico do app.
 Responda APENAS um objeto JSON válido com este formato:
 {
-  "action": "compress_time" | "pause_exercises" | "shoulder_care" | "swap_exercise" | "replace_lumbar" | "remember_preference" | "forget_preference" | "chat",
+  "action": "compress_time" | "pause_exercises" | "switch_workout" | "swap_exercise" | "replace_lumbar" | "remember_preference" | "forget_preference" | "chat",
   "preference": string ou null,
   "scope": "today" | "program",
   "target_minutes": number ou null,
+  "target_workout_code": string ou null,
   "pause_exercise_ids": string[] ou null,
+  "add_exercise_ids": string[] ou null,
   "swap_from_name": string ou null,
   "preferred_replacement_id": string ou null,
   "reason": string ou null,
-  "reply": "resposta curta, acolhedora e objetiva em português (máx 4 linhas)"
+  "reply": "resposta natural, direta e objetiva em português (máx 5 linhas)"
 }
-Regras:
-- Se o usuário tem pouco tempo (ex.: 30 min, 40 min, dia corrido), use action="compress_time" e preencha target_minutes.
-- Se o usuário quer excluir, tirar ou substituir exercícios com aviso/alerta lombar, use action="replace_lumbar" (scope="program" se pedir "todos" ou no programa inteiro, senão "today").
-- Se o usuário relatar dor, desconforto ou sensibilidade no OMBRO (ou outra articulação) SEM detalhar quais movimentos doem ainda: NÃO gere prévia ainda! Use action="chat", pause_exercise_ids=null, e em reply faça 2 perguntas rápidas (ex.: se dói ao levantar o braço ou só em um movimento específico, e se também incomoda ao empurrar/supinar/crucifixo).
-- Se o histórico mostrar que você já perguntou e agora o usuário respondeu (ou se ele já descreveu os movimentos que doem): use action="pause_exercises" e preencha pause_exercise_ids com TODOS os IDs exatos de "Itens" que podem sobrecarregar a articulação hoje (ex.: se dói ao levantar o braço ou empurrar, pause não só Ombros, mas também Peitoral como crucifixo na polia, supino, voador, flexão etc.). Preencha reason explicando de forma simples o motivo biomecânico. Nunca prometa segurança clínica garantida.
-- Se uma máquina está ocupada ou quebrada, use action="swap_exercise" e indique swap_from_name e reason.
-- Se o usuário pedir explicitamente para lembrar ou esquecer uma preferência curta de treino (ex.: "lembra que prefiro halteres"), use action="remember_preference" ou "forget_preference" e preencha preference.
-- Caso contrário, use action="chat" e responda em reply.
-Contexto: ${contextSummary}
-Histórico recente: ${recentHistory || 'início da conversa'}
-Mensagem atual do usuário: ${text}`;
+Regras obrigatórias de diálogo:
+- NUNCA repita frases de empatia já usadas nas mensagens anteriores (ex.: não repita "Poxa, sinto muito..." em turnos seguidos).
+- NUNCA pergunte de novo algo que o usuário já informou no diálogo (ex.: se ele já falou que é dor, não pergunte se é falta de equipamento ou desconforto).
+- Se o usuário disser apenas "Estou com dor hoje" sem dizer onde: use action="chat" (sem prévia!) e pergunte em qual região dói e em qual movimento aparece.
+- Se informou a região mas não detalhou o movimento: use action="chat" (sem prévia!) e faça 1 ou 2 perguntas rápidas específicas daquela articulação.
+- Se já detalhou o movimento doloroso OU confirmou adaptar/pausar (ex.: "vamos adaptar", "pausa os de tríceps/bíceps"): AJA imediatamente com action="pause_exercises" e preencha pause_exercise_ids com TODOS os IDs exatos de "Itens" que sobrecarregam a região (ex.: dor no ombro ao levantar/empurrar -> pausar Ombros e Peitoral; dor no cotovelo ao flexionar -> destacar atenção em Bíceps além de qualquer item pedido).
+- Respeite sempre a recuperação recente: olhe "Histórico recente de treinos concluídos". Se um treino ou grupo muscular já foi feito HOJE ou ONTEM, NÃO sugira puxá-lo nem repeti-lo!
+- Quando pausar deixar o treino curto (cair para menos de ~60% ou cortar 2+ exercícios), avise em reply e ofereça saídas inteligentes conforme o histórico: (1) puxar outro treino do programa que NÃO force a região dolorida e NÃO tenha sido feito hoje/ontem (cite código e nome real); (2) completar hoje só com exercícios de baixo estresse que não afetem a dor nem repitam o treino de ontem (ex.: Core/Panturrilhas); ou (3) se a dor for forte/limitante (ex.: não consegue levantar o braço) e os outros treinos já estiverem cansados ou contraindicados, recomende com franqueza cardio leve (caminhada/bike) ou descanso hoje.
+- Se o usuário escolher trocar o dia (ex.: "puxa o B", "faz pernas hoje"): use action="switch_workout" e target_workout_code.
+- Se o usuário pedir para completar o treino hoje com baixo estresse (ex.: "completa com core/panturrilha"): use action="pause_exercises" com add_exercise_ids contendo APENAS IDs exatos de "Opções de baixo estresse" (e pause_exercise_ids se ainda houver itens a pausar).
+- Para pouco tempo (30 min, 40 min), use action="compress_time" com target_minutes.
+- Para excluir/trocar exercícios com aviso lombar, use action="replace_lumbar".
+- Para máquina ocupada ou quebrada, use action="swap_exercise".
+- Nunca prometa segurança clínica garantida.
+Contexto do treino e do programa: ${contextSummary}`;
 
+      const contents = buildGeminiContents((state.chat || []).slice(-11, -1), text);
       const models = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
       const errs = [];
       let lastErr = '';
@@ -4485,7 +4620,8 @@ Mensagem atual do usuário: ${text}`;
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              contents: [{ role: 'user', parts: [{ text: systemPrompt }] }],
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              contents,
               generationConfig: { responseMimeType: 'application/json', temperature: 0.3 }
             })
           });
@@ -4569,7 +4705,7 @@ Mensagem atual do usuário: ${text}`;
       }
 
       // Try deterministic proposal if actionable intent detected
-      if (intent.action === 'compress_time' || intent.action === 'pause_exercises' || intent.action === 'shoulder_care' || intent.action === 'swap_exercise' || intent.action === 'replace_lumbar') {
+      if (intent.action === 'compress_time' || intent.action === 'pause_exercises' || intent.action === 'switch_workout' || intent.action === 'shoulder_care' || intent.action === 'swap_exercise' || intent.action === 'replace_lumbar') {
         const proposal = buildCoachProposal(intent, baseWorkout);
         if (proposal) {
           state.pendingCoachProposal = proposal;
@@ -4611,7 +4747,7 @@ Mensagem atual do usuário: ${text}`;
       } else if (low.includes('dor') || low.includes('lesão') || low.includes('machuc') || low.includes('ombro') || low.includes('lombar') || low.includes('joelho')) {
         reply = `Sinal de dor articular nunca deve ser ignorado. Você pode pedir uma troca aqui (ex.: "ombro sensível hoje") ou usar o botão de troca no card e escolher "Dor, lesão ou não adaptação" para excluir definitivamente. Se a dor persistir em repouso, procure um fisioterapeuta.`;
       } else {
-        reply = `Entendi! Você pode testar comandos diretos aqui:\n• "Só tenho 30 min hoje" (prévia segura com bi-sets)\n• "Ombro sensível hoje" ou "leg press ocupado"\n• "Estímulos do treino" ou "Progressão de carga"` + (apiFailed ? `\n\n(Erro na chave Gemini: ${apiErrMsg})` : '');
+        reply = `Entendi! Você pode testar comandos diretos aqui:\n• "Só tenho 30 min hoje" (prévia segura com bi-sets)\n• "Estou com dor hoje" ou "leg press ocupado"\n• "Estímulos do treino" ou "Progressão de carga"` + (apiFailed ? `\n\n(Erro na chave Gemini: ${apiErrMsg})` : '');
       }
 
       state.chat.push({ role: 'coach', text: reply });
