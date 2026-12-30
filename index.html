@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0D9488" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -93,7 +93,7 @@
 
     <!-- Fixed Bottom Navigation Bar (Rule 5) -->
     <nav id="bottom-nav" class="fixed bottom-0 left-0 right-0 z-40 nav-safe-pb">
-      <div class="max-w-lg mx-auto bg-white/95 backdrop-blur-md border-t border-slate-200 px-1 py-1.5 grid grid-cols-5 gap-0.5 shadow-[0_-4px_20px_rgba(15,23,42,0.05)]">
+      <div class="max-w-lg mx-auto bg-white/95 backdrop-blur-md border-t border-slate-200 px-1 py-1.5 grid grid-cols-4 gap-0.5 shadow-[0_-4px_20px_rgba(15,23,42,0.05)]">
         <button data-tab="hoje" onclick="switchTab('hoje')" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition">
           <i data-lucide="flame" class="w-5 h-5 mb-0.5"></i>
           <span class="text-[10px] font-semibold leading-tight">Hoje</span>
@@ -109,10 +109,6 @@
         <button data-tab="evolucao" onclick="switchTab('evolucao')" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition">
           <i data-lucide="trending-up" class="w-5 h-5 mb-0.5"></i>
           <span class="text-[10px] font-semibold leading-tight">Evolução</span>
-        </button>
-        <button data-tab="testes" onclick="switchTab('testes')" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition">
-          <i data-lucide="flask-conical" class="w-5 h-5 mb-0.5"></i>
-          <span class="text-[10px] font-semibold leading-tight">Testes</span>
         </button>
       </div>
     </nav>
@@ -1321,7 +1317,7 @@
 
     function getLastRecordedLoad(exId) {
       for (const h of (state.history || [])) {
-        const found = (h.exercises || []).find(e => (e.id === exId || e.exerciseId === exId) && Number(e.weight) > 0);
+        const found = (h.exercises || []).find(e => (e.id === exId || e.exerciseId === exId) && Number(e.weight) > 0 && e.weightSource !== 'none');
         if (found) return Number(found.weight);
       }
       return null;
@@ -2077,8 +2073,8 @@
           nextItems.push({ ...it, exerciseId: pick.id });
           swapped++;
         } else {
-          // Keep original if no compatible substitute exists in catalog
-          nextItems.push({ ...it });
+          // Keep original flagged clearly when no compatible substitute exists in catalog
+          nextItems.push({ ...it, unavailableAtLoc: true });
         }
       }
       return { nextItems, swapped };
@@ -2884,13 +2880,13 @@ Responda APENAS um JSON válido neste formato exato:
                     <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">${idx + 1}. ${ex.muscle}</span>
                     ${bsMeta ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold ${bsTheme.badge}">${bsMeta.label}</span>` : ''}
                     <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 text-slate-600">${ex.sub}</span>
-                    ${stimulusBadge(ex.stimulus)}${lumbarBadge(ex.id)}${feedbackBadgeHtml(ex.id)}
+                    ${stimulusBadge(ex.stimulus)}${lumbarBadge(ex.id)}${feedbackBadgeHtml(ex.id)}${item.unavailableAtLoc ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">Indisponível neste local</span>` : ''}
                   </div>
                   <h3 class="text-sm font-bold text-slate-900 leading-snug">${ex.name}</h3>
                   <p class="text-[11px] text-slate-500 mt-0.5">${item.sets} séries × ${ex.isIsometric ? item.reps : item.reps + ' reps'} · ${item.rir}</p>
                 </div>
               </div>
-              <div class="flex items-center gap-1 shrink-0">
+              <div class="flex items-center gap-1.5 shrink-0">
                 <button onclick="openShortsOverlay('${ex.id}')" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-brand-50 text-slate-700 hover:text-brand-700 flex items-center justify-center transition" title="Ver execução / Shorts">
                   <i data-lucide="play" class="w-4 h-4"></i>
                 </button>
@@ -2898,7 +2894,7 @@ Responda APENAS um JSON válido neste formato exato:
                   <i data-lucide="repeat" class="w-4 h-4"></i>
                 </button>
                 ${collapseBtn}
-                <button onclick="confirmRemoveExercise('${workout.code}', '${item.uid}')" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center transition" title="Remover deste treino">
+                <button onclick="confirmRemoveExercise('${workout.code}', '${item.uid}')" class="ml-1.5 w-9 h-9 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center transition" title="Remover deste treino">
                   <i data-lucide="trash-2" class="w-4 h-4"></i>
                 </button>
               </div>
@@ -3206,33 +3202,83 @@ Responda APENAS um JSON válido neste formato exato:
       }
     }
 
-    function finishWorkout(code) {
-      stopTimer();
+    function finishWorkout(code, mode = null) {
       const baseW = state.program.workouts.find(w => w.code === code);
       if (!baseW) return;
       const { workout } = getEffectiveWorkout(baseW);
 
+      const totalPlannedSets = workout.items.reduce((acc, it) => acc + (Number(it.sets) || 0), 0);
+      const markedSets = workout.items.reduce((acc, it) => {
+        const checks = state.activeWorkoutChecks[it.uid] || [];
+        return acc + checks.filter(Boolean).length;
+      }, 0);
+
+      if (mode === null && markedSets > 0 && markedSets < totalPlannedSets) {
+        showModal(`
+          <div class="space-y-3">
+            <h3 class="text-base font-extrabold text-slate-900">Como deseja concluir o Treino ${escapeHtml(code)}?</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">Você marcou <strong>${markedSets} de ${totalPlannedSets} séries</strong> durante a sessão. Escolha como registrar no histórico de Evolução:</p>
+            <button type="button" onclick="closeModal(); finishWorkout('${escapeHtml(code)}', 'full')" class="w-full text-left p-3.5 rounded-2xl border-2 border-emerald-500 bg-emerald-50/70 hover:bg-emerald-50 transition">
+              <div class="text-sm font-extrabold text-emerald-900">✅ Realizei o treino completo</div>
+              <div class="text-[11px] text-emerald-800/80 mt-0.5">Registra todas as ${totalPlannedSets} séries previstas, usando cargas informadas ou anteriores.</div>
+            </button>
+            <button type="button" onclick="closeModal(); finishWorkout('${escapeHtml(code)}', 'marked')" class="w-full text-left p-3.5 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-slate-100 transition">
+              <div class="text-sm font-extrabold text-slate-900">☑ Realizei apenas o que marquei (${markedSets} de ${totalPlannedSets} séries)</div>
+              <div class="text-[11px] text-slate-600 mt-0.5">Registra somente as séries efetivamente marcadas, sem considerar o restante.</div>
+            </button>
+            <p class="text-[10px] text-slate-500 leading-snug">Cargas sem registro prévio contam o estímulo muscular, mas não entram como evolução de força.</p>
+            <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700">Cancelar</button>
+          </div>
+        `);
+        return;
+      }
+
+      const effectiveMode = mode || 'full';
+      stopTimer();
+
       let totalVolume = 0;
       let setsCompleted = 0;
-      const exLog = workout.items.map(it => {
+      const exLog = [];
+      for (const it of workout.items) {
         const ex = EX_MAP[it.exerciseId];
+        if (!ex) continue;
         const checks = state.activeWorkoutChecks[it.uid] || [];
-        const doneSets = checks.filter(Boolean).length || it.sets;
-        const w = Number(getWeight(ex.id) || 0);
+        const checkedCount = checks.filter(Boolean).length;
+        const doneSets = effectiveMode === 'marked' ? checkedCount : (Number(it.sets) || 0);
+        if (doneSets <= 0) continue;
+
+        const rawInformed = getWeight(ex.id);
+        const informedNum = rawInformed !== '' && rawInformed !== null && rawInformed !== undefined ? Number(rawInformed) : 0;
+        let w = 0;
+        let weightSource = 'none';
+        if (!Number.isNaN(informedNum) && informedNum > 0) {
+          w = informedNum;
+          weightSource = 'informed';
+        } else {
+          const lastLoad = typeof getLastRecordedLoad === 'function' ? getLastRecordedLoad(ex.id) : null;
+          if (lastLoad !== null && Number.isFinite(lastLoad) && lastLoad > 0) {
+            w = Number(lastLoad);
+            weightSource = 'assumed';
+          }
+        }
+
         const repParts = String(it.reps || '10').replace(/s/gi, '').split('-').map(n => parseInt(n, 10)).filter(n => !Number.isNaN(n));
         const repAvg = ex.isIsometric ? 0 : (repParts.length >= 2 ? (repParts[0] + repParts[1]) / 2 : (repParts[0] || 10));
-        totalVolume += w * repAvg * doneSets;
+        if (weightSource !== 'none') {
+          totalVolume += w * repAvg * doneSets;
+        }
         setsCompleted += doneSets;
-        return {
+        exLog.push({
           exerciseId: ex.id,
           name: ex.name,
           muscle: ex.muscle,
           stimulus: ex.stimulus,
           weight: w,
+          weightSource,
           sets: doneSets,
           reps: it.reps
-        };
-      });
+        });
+      }
 
       const usedLoc = getActiveTodayLocation(workout.code);
       const realDurationMin = typeof getActiveWorkoutElapsedMin === 'function' ? getActiveWorkoutElapsedMin(workout.code) : 0;
@@ -3250,6 +3296,7 @@ Responda APENAS um JSON válido neste formato exato:
         locationName: usedLoc ? usedLoc.name : '',
         durationMin: realDurationMin > 0 ? realDurationMin : null,
         programId: state.program.id,
+        logMode: effectiveMode,
         totalVolume: Math.round(totalVolume),
         setsCompleted,
         exercises: exLog
@@ -3786,6 +3833,8 @@ Responda APENAS um JSON válido neste formato exato:
           let score = (stimulusRank[ex.stimulus] || 2) * 10;
           if (!isDupMuscle) score += 35;
           if (ex.stimulus === 'Composto') score += 25;
+          if (ex.muscle === 'Costas' && /remada|puxada|barra fixa|pulldown/i.test(ex.name || '')) score += 30;
+          if (['hiperext_lombar', 'superman_solo', 'extensao_lombar_maq'].includes(ex.id)) score -= 35;
           // Slight tie-breaker: prefer keeping earlier exercises in the workout
           score -= it._origIdx * 0.2;
           if (score < worstScore) {
@@ -5311,6 +5360,10 @@ Pedido do usuário: ${text}`;
               ${isRebuild ? 'Gerar Novo Programa' : 'Aplicar e Gerar'}
             </button>
           </div>
+          <button type="button" onclick="closeModal(); switchTab('testes')" class="w-full py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-600 flex items-center justify-center gap-1.5">
+            <i data-lucide="flask-conical" class="w-3.5 h-3.5"></i>
+            Abrir Testes / Diagnóstico
+          </button>
         </form>
       `);
     }
@@ -7119,6 +7172,7 @@ Pedido do usuário: ${text}`;
             <div class="text-xs font-bold uppercase tracking-wider ${isBisetCard ? 'text-fuchsia-200/80' : 'text-slate-400'}">${ex ? escapeHtml(ex.muscle + (ex.sub ? ' · ' + ex.sub : '')) : ''}</div>
             <h2 class="text-2xl sm:text-3xl font-black text-white leading-tight mt-1">${ex ? escapeHtml(ex.name) : ''}</h2>
             <p class="text-sm font-semibold ${isBisetCard ? 'text-fuchsia-200' : 'text-emerald-300'} mt-1.5">Série ${step ? step.setIdx + 1 : 1} de ${step ? step.totalSets : 1} · ${step ? escapeHtml(step.reps) : ''} ${ex && ex.isIsometric ? 'seg' : 'reps'} · ${step && step.rir ? (String(step.rir).toUpperCase().startsWith('RIR') ? escapeHtml(step.rir) : 'RIR ' + escapeHtml(step.rir)) : 'RIR 1-2'}</p>
+            <p class="text-[11px] ${isBisetCard ? 'text-fuchsia-200/70' : 'text-slate-400'} mt-0.5">RIR = repetições que ainda sobrariam antes da falha</p>
           </div>
           <div class="rounded-2xl ${isBisetCard ? 'bg-fuchsia-950/50 border-fuchsia-400/40' : 'bg-white/5 border-white/15'} border p-4">
             <div class="text-[10px] font-bold uppercase tracking-wider ${isBisetCard ? 'text-fuchsia-200/80' : 'text-slate-400'} mb-2">${ex && ex.isIsometric ? 'Tempo alvo' : 'Carga atual'} (${unit})</div>
