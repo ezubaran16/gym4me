@@ -3034,7 +3034,10 @@ Responda APENAS um JSON válido neste formato exato:
             <div class="text-[11px] font-extrabold text-amber-800">Ciclo concluído — hora de revisar</div>
             <div class="text-[10px] text-amber-700 mt-0.5">Você completou a meta do programa. Avalie um deload ou novo ciclo.</div>
           </div>
-          <button onclick="openSetupModal(true)" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-amber-600 text-white text-[10px] font-bold">Revisar</button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="startNextCycleNow()" class="px-2.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold">Iniciar Ciclo ${(state.program?.cycleNumber || 1) + 1}</button>
+            <button onclick="openSetupModal(true)" class="px-2 py-1.5 rounded-xl bg-white border border-amber-300 text-amber-800 text-[10px] font-bold">Ajustar</button>
+          </div>
         </div>
       ` : mesoHoje.nearingDeload ? `
         <div class="bg-sky-50 border border-sky-200 rounded-2xl p-3 flex items-center justify-between gap-2 animate-in">
@@ -5103,7 +5106,12 @@ Contexto do treino e do programa: ${contextSummary}`;
                   : 'Mantenha a mesma base aplicando progressão dupla (reps antes de subir carga).'}
               </p>
             </div>
-            <button onclick="openSetupModal(true)" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold">Revisar</button>
+            ${meso.needsReview ? `
+            <div class="flex flex-col gap-1.5 shrink-0">
+              <button onclick="startNextCycleNow()" class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold">Iniciar Ciclo ${(state.program?.cycleNumber || 1) + 1}</button>
+              <button onclick="openSetupModal(true)" class="px-3 py-1 rounded-xl bg-white border border-amber-300 text-amber-800 text-[10px] font-bold">Ajustar antes</button>
+            </div>` : `
+            <button onclick="openSetupModal(true)" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold">Ajustar</button>`}
           </div>
           <div class="mt-2.5 h-2 w-full bg-slate-200/80 rounded-full overflow-hidden">
             <div class="h-full ${meso.needsReview ? 'bg-amber-500' : 'bg-brand-600'} rounded-full transition-all" style="width:${meso.pct}%"></div>
@@ -5581,11 +5589,14 @@ Contexto do treino e do programa: ${contextSummary}`;
 
     function openSetupModal(isRebuild) {
       const p = state.program.profile;
-      const doneCount = (state.program.completedInCycle || []).length;
+      const mesoModal = typeof getMesocycleInfo === 'function' ? getMesocycleInfo() : { needsReview: false, completedWorkouts: 0 };
+      const doneCount = (state.history || []).length;
+      const nextCycleNum = (state.program?.cycleNumber || 1) + 1;
+      const isCycleUpgrade = !!(isRebuild && mesoModal.needsReview);
       showModal(`
         <div class="flex items-start justify-between gap-2 mb-3">
           <div>
-            <h3 class="text-base font-extrabold text-slate-900">${isRebuild ? 'Refazer Programa' : 'Configurar Gym4Me'}</h3>
+            <h3 class="text-base font-extrabold text-slate-900">${isCycleUpgrade ? `Iniciar Ciclo ${nextCycleNum}` : (isRebuild ? 'Refazer Programa' : 'Configurar Gym4Me')}</h3>
             <p class="text-[11px] text-slate-500 mt-0.5">${doneCount ? `Os ${doneCount} treino(s) concluído(s) continuam salvos em Evolução.` : 'Escolha sua frequência, nível e objetivo.'}</p>
           </div>
           <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600">
@@ -5715,7 +5726,7 @@ Contexto do treino e do programa: ${contextSummary}`;
               Voltar
             </button>
             <button type="submit" class="flex-1 py-3.5 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs shadow-md">
-              ${isRebuild ? 'Gerar Novo Programa' : 'Aplicar e Gerar'}
+              ${isCycleUpgrade ? `Gerar Ciclo ${nextCycleNum}` : (isRebuild ? 'Gerar Novo Programa' : 'Aplicar e Gerar')}
             </button>
           </div>
           <button type="button" onclick="closeModal(); switchTab('testes')" class="w-full py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-600 flex items-center justify-center gap-1.5">
@@ -5920,6 +5931,51 @@ Contexto do treino e do programa: ${contextSummary}`;
             return;
           }
         } catch (_) {}
+      }
+    }
+
+    function startNextCycleNow() {
+      const prevProgram = state.program;
+      if (!prevProgram) return;
+      const profile = { ...(prevProgram.profile || state.profile || {}) };
+      const prevCycle = prevProgram.cycleNumber || 1;
+      const nextCycle = prevCycle + 1;
+      const excludedIds = (state.excludedExercises || []).map(x => x.id);
+      const currentIds = (prevProgram.workouts || []).flatMap(w => (w.items || []).map(i => i.exerciseId));
+      const prevHistory = Array.isArray(state.cycleHistoryIds) ? state.cycleHistoryIds : (state.lastCycleExerciseIds ? [state.lastCycleExerciseIds] : []);
+      const nextHistory = [currentIds, ...prevHistory].slice(0, 2);
+      const recentIds = [...new Set(nextHistory.flat())];
+      const exHistMap = getExerciseHistoryMap();
+      const decisions = analyzeCycleDecisions(prevProgram, exHistMap, profile, state.exerciseFeedback, state.pinnedExercises);
+
+      state.cycleHistoryIds = nextHistory;
+      state.lastCycleExerciseIds = currentIds;
+      state.profile = profile;
+      state.program = generateProgram(profile, excludedIds, recentIds, nextCycle, {
+        keepIds: decisions.keepIds,
+        rotatePriorityIds: decisions.rotatePriorityIds
+      });
+      const cycleReport = buildCycleTransitionReport(prevProgram, state.program, decisions, nextCycle);
+      state.lastCycleReport = cycleReport;
+      state.activeWorkoutChecks = {};
+      state.sessionOverrides = {};
+      state.lastSwapUndo = null;
+      lastInteractedUid = null;
+      expandedCompletedUids = new Set();
+      state.selectedWorkoutCode = state.program.workouts[0].code;
+      state.chat.push({
+        role: 'coach',
+        cycleReportNumber: nextCycle,
+        text: `Ciclo ${nextCycle} criado: ${state.program.splitName} (${profile.days}x/sem · ${profile.level} · ${profile.goal}${profile.volumeMode === 'enxuto' ? ' · Enxuto' : ''}).\n\n${cycleReport.text}`
+      });
+      _ttsWarnedOnce = false;
+      _ttsConfirmedOnce = false;
+      saveState();
+      closeModal();
+      showToast(`Ciclo ${nextCycle} — ${state.program.splitName} iniciado!`, 'success');
+      switchTab('programa');
+      if (state.apiKey && state.apiKey.trim()) {
+        enhanceCycleReportWithAI(cycleReport);
       }
     }
 
