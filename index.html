@@ -4187,38 +4187,45 @@ Responda APENAS um JSON válido neste formato exato:
         };
       }
 
-      if (intent.action === 'shoulder_care') {
-        const paused = origItems.filter(it => {
-          const ex = EX_MAP[it.exerciseId];
-          return ex && ex.muscle === 'Ombros';
-        });
-        const chestMoves = origItems.filter(it => {
-          const ex = EX_MAP[it.exerciseId];
-          return ex && ex.muscle === 'Peitoral';
-        });
-        if (!paused.length && !chestMoves.length) return null;
-        const kept = origItems.filter(it => {
-          const ex = EX_MAP[it.exerciseId];
-          return !(ex && ex.muscle === 'Ombros');
-        }).map(it => ({ ...it }));
-        if (!kept.length) return null;
-        const newMin = estimateWorkoutMinutes({ ...workout, items: kept }, origUseBisets);
-        const changes = [];
-        if (paused.length) {
-          changes.push({
-            label: `Pausados (${paused.length} de Ombros)`,
-            detail: paused.map(it => EX_MAP[it.exerciseId].name).join(', ')
+      if (intent.action === 'pause_exercises' || intent.action === 'shoulder_care') {
+        const requestedIds = Array.isArray(intent.pause_exercise_ids)
+          ? new Set(intent.pause_exercise_ids.map(id => String(id || '').trim()).filter(Boolean))
+          : null;
+        let paused = [];
+        if (requestedIds && requestedIds.size) {
+          paused = origItems.filter(it => requestedIds.has(it.exerciseId));
+        } else if (intent.action === 'shoulder_care') {
+          const includeChest = !!intent.includeChest;
+          paused = origItems.filter(it => {
+            const ex = EX_MAP[it.exerciseId];
+            return ex && (ex.muscle === 'Ombros' || (includeChest && ex.muscle === 'Peitoral'));
           });
         }
+        if (!paused.length) return null;
+        const pausedIds = new Set(paused.map(it => it.exerciseId));
+        const kept = origItems.filter(it => !pausedIds.has(it.exerciseId)).map(it => ({ ...it }));
+        if (!kept.length) return null;
+        const chestRemaining = kept.filter(it => EX_MAP[it.exerciseId]?.muscle === 'Peitoral');
+        const newMin = estimateWorkoutMinutes({ ...workout, items: kept }, origUseBisets);
+        const byMuscle = {};
+        paused.forEach(it => {
+          const m = EX_MAP[it.exerciseId]?.muscle || 'Outros';
+          if (!byMuscle[m]) byMuscle[m] = [];
+          byMuscle[m].push(EX_MAP[it.exerciseId].name);
+        });
+        const changes = Object.entries(byMuscle).map(([m, names]) => ({
+          label: `Pausados (${names.length} de ${m})`,
+          detail: names.join(', ')
+        }));
         const warnings = [];
-        if (chestMoves.length) {
-          warnings.push(`Atenção em Peitoral (${chestMoves.map(it => EX_MAP[it.exerciseId].name).join(', ')}): também recruta o ombro — reduza carga/amplitude ou pule se houver desconforto.`);
+        if (intent.action === 'shoulder_care' && chestRemaining.length) {
+          warnings.push(`Atenção em Peitoral restante (${chestRemaining.map(it => EX_MAP[it.exerciseId].name).join(', ')}): também recruta o ombro — reduza amplitude/carga ou pule se incomodar.`);
         }
         warnings.push('Se sentir dor aguda, estalo doloroso, formigamento ou perda de força, pare o movimento e procure avaliação profissional.');
         return {
           workoutCode: workout.code,
-          summary: paused.length ? `Proteger ombro (${paused.length} pausado(s))` : 'Cuidados para ombro no treino',
-          rationale: 'Em vez de apenas trocar um exercício de ombro por outro, esta prévia pausa os isolamentos e desenvolvimentos diretos de ombro para você treinar os demais grupos com mais segurança.',
+          summary: `Pausar ${paused.length} exercício(s) hoje`,
+          rationale: intent.reason || 'Prévia montada com base no seu relato para reduzir a sobrecarga nos movimentos que podem agravar o incômodo hoje, mantendo os demais exercícios da sessão.',
           changes,
           warnings,
           origMin,
@@ -4409,8 +4416,24 @@ Responda APENAS um JSON válido neste formato exato:
         const isAll = /todos|programa|ciclo|geral|inteiro/.test(low);
         return { action: 'replace_lumbar', scope: isAll ? 'program' : 'today', rawText: text };
       }
+      const lastCoachMsg = (state.chat || []).slice(0, -1).reverse().find(m => m.role === 'coach');
+      const wasShoulderTriage = !!(lastCoachMsg && /ombro/i.test(lastCoachMsg.text || '') && /levantar o braço|empurrar/i.test(lastCoachMsg.text || ''));
+      const hasShoulderDetails = /(levantar|eleva|acima da cabe|empurr|supin|crucifix|voador|flexã|flexao|sim|ambos|dois|todos|tudo)/.test(low);
       if (low.includes('ombro') && (low.includes('dor') || low.includes('sensível') || low.includes('sensivel') || low.includes('incomod') || low.includes('machuc') || low.includes('lesã') || low.includes('lesao'))) {
-        return { action: 'shoulder_care', scope: 'today', rawText: text };
+        if (!hasShoulderDetails) {
+          return {
+            action: 'chat',
+            rawText: text,
+            reply: 'Antes de mexer no seu treino, preciso entender melhor o incômodo no ombro para não deixar exercícios que piorem a dor:\n\n1. A dor aparece ao levantar o braço ou só em algum movimento específico?\n2. Também incomoda ao empurrar ou fazer crucifixo/supino?'
+          };
+        }
+        const includeChest = /(levantar|eleva|acima da cabe|empurr|supin|crucifix|voador|flexã|flexao|ambos|dois|todos|tudo|^sim\b)/.test(low);
+        return { action: 'shoulder_care', includeChest, scope: 'today', rawText: text };
+      }
+      if (wasShoulderTriage && hasShoulderDetails) {
+        const onlyNoChest = /(não|nao).*(empurr|supin|crucifix)/.test(low) && !/(levantar|eleva|acima da cabe)/.test(low);
+        const includeChest = !onlyNoChest && /(levantar|eleva|acima da cabe|empurr|supin|crucifix|voador|flexã|flexao|ambos|dois|todos|tudo|^sim\b)/.test(low);
+        return { action: 'shoulder_care', includeChest, scope: 'today', rawText: text };
       }
       if (low.includes('ocupad') || low.includes('quebrad') || low.includes('sensível') || low.includes('sensivel') || low.includes('incomod') || (low.includes('trocar') && (low.includes('ombro') || low.includes('joelho') || low.includes('lombar') || low.includes('leg') || low.includes('supino') || low.includes('agach')))) {
         return { action: 'swap_exercise', swap_from_name: text, reason: text, scope: 'today', rawText: text };
@@ -4425,15 +4448,17 @@ Responda APENAS um JSON válido neste formato exato:
       }).filter(Boolean).join('; ');
       const memText = (state.coachMemory && state.coachMemory.length) ? state.coachMemory.join(' | ') : 'nenhuma';
       const fbItems = Object.entries(state.exerciseFeedback || {}).slice(0, 12).map(([id, v]) => `${EX_MAP[id]?.name || id}:${v.status}`).join(', ');
+      const recentHistory = (state.chat || []).slice(-7, -1).map(m => `${m.role === 'user' ? 'Usuário' : 'Coach'}: ${String(m.text || '').replace(/\n+/g, ' ')}`).join(' || ');
       const contextSummary = `Treino ativo ${activeWorkout.code} (${activeWorkout.title}), tempo estimado ~${estimateWorkoutMinutes(activeWorkout, !!state.bisetMode)} min. Itens: ${exList}. Perfil: ${state.program.profile.level}, ${state.program.profile.goal}, ${state.program.profile.days}x/sem, alerta lombar: ${state.program.profile?.lumbarCare ? 'sim' : 'não'}. Preferências salvas: ${memText}. Feedback de tolerância: ${fbItems || 'nenhum'}. ${typeof getTrainingInsightsSummary === 'function' ? getTrainingInsightsSummary() : ''}`;
 
-      const systemPrompt = `Você é o Coach IA do Gym4Me. Você NUNCA monta treino livre fora do app — você apenas traduz o pedido do usuário em JSON estruturado para o motor determinístico do app executar com segurança.
+      const systemPrompt = `Você é o Coach IA do Gym4Me. Você NUNCA inventa exercícios fora da lista "Itens" — você analisa biomecânica e histórico da conversa para responder com inteligência e acionar o motor determinístico do app.
 Responda APENAS um objeto JSON válido com este formato:
 {
-  "action": "compress_time" | "shoulder_care" | "swap_exercise" | "replace_lumbar" | "remember_preference" | "forget_preference" | "chat",
+  "action": "compress_time" | "pause_exercises" | "shoulder_care" | "swap_exercise" | "replace_lumbar" | "remember_preference" | "forget_preference" | "chat",
   "preference": string ou null,
   "scope": "today" | "program",
   "target_minutes": number ou null,
+  "pause_exercise_ids": string[] ou null,
   "swap_from_name": string ou null,
   "preferred_replacement_id": string ou null,
   "reason": string ou null,
@@ -4442,12 +4467,14 @@ Responda APENAS um objeto JSON válido com este formato:
 Regras:
 - Se o usuário tem pouco tempo (ex.: 30 min, 40 min, dia corrido), use action="compress_time" e preencha target_minutes.
 - Se o usuário quer excluir, tirar ou substituir exercícios com aviso/alerta lombar, use action="replace_lumbar" (scope="program" se pedir "todos" ou no programa inteiro, senão "today").
-- Se o usuário relatar dor, desconforto ou sensibilidade no OMBRO (sem pedir troca de um aparelho específico ocupado), use action="shoulder_care" (NÃO troque um exercício de ombro por outro!). Em reply, faça 2 perguntas rápidas para entender o quadro (se dói ao levantar o braço ou só em um movimento específico, e se também dói ao empurrar/supinar).
-- Se uma máquina está ocupada, quebrada ou há desconforto em um exercício/outra articulação específica, use action="swap_exercise" e indique swap_from_name e reason.
+- Se o usuário relatar dor, desconforto ou sensibilidade no OMBRO (ou outra articulação) SEM detalhar quais movimentos doem ainda: NÃO gere prévia ainda! Use action="chat", pause_exercise_ids=null, e em reply faça 2 perguntas rápidas (ex.: se dói ao levantar o braço ou só em um movimento específico, e se também incomoda ao empurrar/supinar/crucifixo).
+- Se o histórico mostrar que você já perguntou e agora o usuário respondeu (ou se ele já descreveu os movimentos que doem): use action="pause_exercises" e preencha pause_exercise_ids com TODOS os IDs exatos de "Itens" que podem sobrecarregar a articulação hoje (ex.: se dói ao levantar o braço ou empurrar, pause não só Ombros, mas também Peitoral como crucifixo na polia, supino, voador, flexão etc.). Preencha reason explicando de forma simples o motivo biomecânico. Nunca prometa segurança clínica garantida.
+- Se uma máquina está ocupada ou quebrada, use action="swap_exercise" e indique swap_from_name e reason.
 - Se o usuário pedir explicitamente para lembrar ou esquecer uma preferência curta de treino (ex.: "lembra que prefiro halteres"), use action="remember_preference" ou "forget_preference" e preencha preference.
 - Caso contrário, use action="chat" e responda em reply.
 Contexto: ${contextSummary}
-Pedido do usuário: ${text}`;
+Histórico recente: ${recentHistory || 'início da conversa'}
+Mensagem atual do usuário: ${text}`;
 
       const models = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
       const errs = [];
@@ -4542,14 +4569,14 @@ Pedido do usuário: ${text}`;
       }
 
       // Try deterministic proposal if actionable intent detected
-      if (intent.action === 'compress_time' || intent.action === 'shoulder_care' || intent.action === 'swap_exercise' || intent.action === 'replace_lumbar') {
+      if (intent.action === 'compress_time' || intent.action === 'pause_exercises' || intent.action === 'shoulder_care' || intent.action === 'swap_exercise' || intent.action === 'replace_lumbar') {
         const proposal = buildCoachProposal(intent, baseWorkout);
         if (proposal) {
           state.pendingCoachProposal = proposal;
-          let intro = intent.reply || `Montei uma prévia segura para o Treino ${proposal.workoutCode} usando as travas do Gym4Me. Revise abaixo e escolha aplicar só hoje ou no programa:`;
-          if (intent.action === 'shoulder_care') {
+          let intro = intent.reply || `Montei uma prévia para o Treino ${proposal.workoutCode} usando as travas do Gym4Me. Revise abaixo e escolha como aplicar:`;
+          if (intent.action === 'pause_exercises' || intent.action === 'shoulder_care') {
             if (!intent.reply) {
-              intro = 'Melhor não trocar um exercício de ombro por outro agora. Preparei uma prévia abaixo pausando os exercícios diretos de ombro só hoje.\n\nAntes de seguir, vale checar duas coisas:\n1. A dor aparece ao levantar o braço ou só em um movimento específico?\n2. Também incomoda ao empurrar (supino/flexão)?';
+              intro = `Pelo seu relato, preparei uma prévia pausando ${proposal.summary.replace(/^Pausar\s+/i, '').replace(/\s+hoje$/i, '')} para reduzir a sobrecarga hoje. Revise abaixo antes de aplicar:`;
             }
           } else if (intent.action === 'compress_time' && proposal.targetMin) {
             if (proposal.newMin > proposal.targetMin + 3) {
