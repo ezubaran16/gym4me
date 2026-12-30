@@ -3710,6 +3710,17 @@ Responda APENAS um JSON válido neste formato exato:
     // =========================================================================
     // VIEW: COACH (Gemini AI Coach v2 — Intenção Estruturada + Travas Locais)
     // =========================================================================
+    function startNewCoachChat() {
+      state.chat = [
+        { role: 'coach', text: 'Conversa nova pronta! Como posso ajudar no seu treino de hoje?' }
+      ];
+      state.pendingCoachProposal = null;
+      state.pendingMemoryProposal = null;
+      saveState();
+      render();
+      showToast('Nova conversa iniciada', 'info');
+    }
+
     function toggleCoachKeyDrawer() {
       state.coachKeyDrawerOpen = !state.coachKeyDrawerOpen;
       saveState();
@@ -4419,9 +4430,14 @@ Responda APENAS um JSON válido neste formato exato:
                 </p>
               </div>
             </div>
-            <button onclick="toggleCoachKeyDrawer()" class="shrink-0 px-2.5 py-1.5 rounded-lg ${hasKey ? 'bg-emerald-50 text-emerald-700' : 'bg-brand-50 text-brand-700'} text-[11px] font-bold">
-              ${hasKey ? 'Chave ✓' : 'Chave'}
-            </button>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button onclick="startNewCoachChat()" title="Começar nova conversa" aria-label="Começar nova conversa" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold active:scale-95 transition">
+                Nova
+              </button>
+              <button onclick="toggleCoachKeyDrawer()" class="px-2.5 py-1.5 rounded-lg ${hasKey ? 'bg-emerald-50 text-emerald-700' : 'bg-brand-50 text-brand-700'} text-[11px] font-bold">
+                ${hasKey ? 'Chave ✓' : 'Chave'}
+              </button>
+            </div>
           </div>
 
           ${drawer}
