@@ -3117,7 +3117,21 @@ Responda APENAS um JSON válido neste formato exato:
             </div>
             ${(() => {
               const hasProgress = checkedSets > 0 || (state.activeWorkoutTimer && state.activeWorkoutTimer.workoutCode === workout.code && (state.activeWorkoutTimer.elapsedMs > 0 || state.activeWorkoutTimer.runningSince));
+              const hasActiveDuo = typeof hasActiveDuoSessionFor === 'function' && hasActiveDuoSessionFor(workout.code);
               const realMinBtn = typeof getActiveWorkoutElapsedMin === 'function' ? getActiveWorkoutElapsedMin(workout.code) : 0;
+              if (hasActiveDuo) {
+                const pName = typeof getPartnerDisplayName === 'function' ? escapeHtml(getPartnerDisplayName()) : 'Dupla';
+                return `<div class="mt-3 flex items-stretch gap-2">
+                  <button id="btn-hoje-focus-cta" type="button" onclick="openFocusMode(true)" class="flex-1 py-3.5 px-4 rounded-2xl bg-indigo-500 hover:bg-indigo-400 text-white shadow-indigo-950/40 active:scale-[0.99] text-sm font-black tracking-wide flex items-center justify-center gap-2 shadow-lg transition">
+                    <i data-lucide="users" class="w-4 h-4"></i>
+                    <span>RETOMAR DUPLA (${pName}${realMinBtn > 0 ? ` · ${realMinBtn} min` : ''})</span>
+                  </button>
+                  <button type="button" onclick="discardDuoAndResumeSolo()" class="shrink-0 px-3 rounded-2xl bg-slate-700 hover:bg-slate-600 text-slate-100 text-xs font-extrabold flex flex-col items-center justify-center gap-0.5 shadow-lg transition" title="Continuar apenas o meu treino">
+                    <i data-lucide="user" class="w-4 h-4"></i>
+                    <span class="text-[10px] leading-none">Só eu</span>
+                  </button>
+                </div>`;
+              }
               return `<div class="mt-3 flex items-stretch gap-2">
                 <button id="btn-hoje-focus-cta" type="button" onclick="openFocusMode(false)" class="flex-1 py-3.5 px-4 rounded-2xl ${hasProgress ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-amber-900/30' : 'bg-emerald-400 hover:bg-emerald-300 text-slate-950 shadow-emerald-900/30'} active:scale-[0.99] text-sm font-black tracking-wide flex items-center justify-center gap-2 shadow-lg transition">
                   <i data-lucide="play" class="w-4 h-4 fill-current"></i>
@@ -7050,6 +7064,19 @@ Contexto do treino e do programa: ${contextSummary}`;
       }
     }
 
+    function hasActiveDuoSessionFor(workoutCode) {
+      const s = state.activeDuoSession;
+      if (!s || s.workoutCode !== workoutCode) return false;
+      if (s.updatedAt && (Date.now() - s.updatedAt) > 8 * 60 * 60 * 1000) return false;
+      if (s.finishedActors && s.finishedActors.me && s.finishedActors.partner) return false;
+      return true;
+    }
+
+    function discardDuoAndResumeSolo() {
+      clearPersistedDuoSession();
+      openFocusMode(false);
+    }
+
     function restoreDuoSessionIfMatching(workoutCode) {
       const s = state.activeDuoSession;
       if (!s || s.workoutCode !== workoutCode) return false;
@@ -7913,6 +7940,9 @@ Contexto do treino e do programa: ${contextSummary}`;
     }
 
     function closeFocusMode(fromPopState = false) {
+      if (_focus.duo && _focus.phase !== 'done') {
+        persistDuoSession();
+      }
       pauseActiveWorkoutClock(false);
       _focus.open = false;
       stopFocusRestTimer();
