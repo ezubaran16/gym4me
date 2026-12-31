@@ -7099,7 +7099,8 @@ Contexto do treino e do programa: ${contextSummary}`;
       const checksMap = getActorChecks(actor);
       const arr = checksMap[step.uid] || [];
       const done = arr.filter(Boolean).length;
-      return `${done}/${step.totalSets}`;
+      const curSet = Math.min(step.totalSets, done + 1);
+      return `S${curSet}/${step.totalSets}`;
     }
 
     function getPartnerDisplayName() {
@@ -8347,6 +8348,7 @@ Contexto do treino e do programa: ${contextSummary}`;
       const elapsedSec = Math.floor(getActiveWorkoutElapsedMs(_focus.workoutCode) / 1000);
       const elapsedMin = Math.round(elapsedSec / 60);
       const isBisetCard = _focus.phase === 'set' && !!(step && step.pairLetter);
+      const isPartnerTurn = _focus.duo && activeActor === 'partner';
 
       const topBar = `
         <div class="px-4 pt-4 pb-3 flex items-center justify-between gap-2 shrink-0">
@@ -8398,7 +8400,7 @@ Contexto do treino e do programa: ${contextSummary}`;
         ` : ''}
         <div class="px-4 pb-2 shrink-0">
           <div class="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
-            <div class="h-full ${isBisetCard ? 'bg-fuchsia-400' : 'bg-emerald-400'} rounded-full transition-all duration-300" style="width:${progPct}%"></div>
+            <div class="h-full ${isPartnerTurn ? 'bg-indigo-400' : (isBisetCard ? 'bg-fuchsia-400' : 'bg-emerald-400')} rounded-full transition-all duration-300" style="width:${progPct}%"></div>
           </div>
         </div>
       `;
@@ -8516,7 +8518,7 @@ Contexto do treino e do programa: ${contextSummary}`;
         const done = !!arrChecks[idx];
         const curPill = idx === step.setIdx;
         return `<div class="flex-1 py-1.5 rounded-xl text-center text-xs font-extrabold border ${
-          done ? 'bg-emerald-500/30 border-emerald-400/50 text-emerald-200'
+          done ? (isPartnerTurn ? 'bg-indigo-500/35 border-indigo-400/60 text-indigo-100' : 'bg-emerald-500/30 border-emerald-400/50 text-emerald-200')
             : curPill ? 'bg-white text-slate-950 border-white shadow'
             : 'bg-white/5 border-white/15 text-white/50'
         }">S${idx + 1}</div>`;
@@ -8530,7 +8532,9 @@ Contexto do treino e do programa: ${contextSummary}`;
 
       root.className = isBisetCard
         ? 'fixed inset-0 z-[95] bg-gradient-to-b from-indigo-950 via-purple-950 to-slate-950 text-white flex flex-col select-none'
-        : 'fixed inset-0 z-[95] bg-slate-950 text-white flex flex-col select-none';
+        : (isPartnerTurn
+            ? 'fixed inset-0 z-[95] bg-gradient-to-b from-indigo-950/95 via-slate-950 to-slate-950 text-white flex flex-col select-none'
+            : 'fixed inset-0 z-[95] bg-slate-950 text-white flex flex-col select-none');
 
       root.innerHTML = `${topBar}
         ${isBisetCard ? `
@@ -8541,7 +8545,7 @@ Contexto do treino e do programa: ${contextSummary}`;
         ` : ''}
         <div class="flex-1 flex flex-col justify-center px-5 gap-4">
           <div class="flex items-center justify-between gap-2">
-            <span class="px-2.5 py-1 rounded-full ${isBisetCard ? 'bg-fuchsia-500/25 border-fuchsia-400/40 text-fuchsia-100' : 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'} border text-[11px] font-extrabold uppercase tracking-wider">
+            <span class="px-2.5 py-1 rounded-full ${isPartnerTurn ? 'bg-indigo-500/25 border-indigo-400/40 text-indigo-200' : (isBisetCard ? 'bg-fuchsia-500/25 border-fuchsia-400/40 text-fuchsia-100' : 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200')} border text-[11px] font-extrabold uppercase tracking-wider">
               ${isBisetCard ? 'Exercício combinado' : 'Série normal'}
             </span>
             <div class="flex items-center gap-1.5">
@@ -8553,10 +8557,10 @@ Contexto do treino e do programa: ${contextSummary}`;
           <div>
             <div class="text-xs font-bold uppercase tracking-wider ${isBisetCard ? 'text-fuchsia-200/80' : 'text-slate-400'}">${ex ? escapeHtml(ex.muscle + (ex.sub ? ' · ' + ex.sub : '')) : ''}</div>
             <h2 class="text-2xl sm:text-3xl font-black text-white leading-tight mt-1">${ex ? escapeHtml(ex.name) : ''}</h2>
-            <p class="text-sm font-semibold ${isBisetCard ? 'text-fuchsia-200' : 'text-emerald-300'} mt-1.5">Série ${step ? step.setIdx + 1 : 1} de ${step ? step.totalSets : 1} · ${step ? escapeHtml(step.reps) : ''} ${ex && ex.isIsometric ? 'seg' : 'reps'} · ${step && step.rir ? (String(step.rir).toUpperCase().startsWith('RIR') ? escapeHtml(step.rir) : 'RIR ' + escapeHtml(step.rir)) : 'RIR 1-2'}</p>
+            <p class="text-sm font-semibold ${isPartnerTurn ? 'text-indigo-300' : (isBisetCard ? 'text-fuchsia-200' : 'text-emerald-300')} mt-1.5">Série ${step ? step.setIdx + 1 : 1} de ${step ? step.totalSets : 1} · ${step ? escapeHtml(step.reps) : ''} ${ex && ex.isIsometric ? 'seg' : 'reps'} · ${step && step.rir ? (String(step.rir).toUpperCase().startsWith('RIR') ? escapeHtml(step.rir) : 'RIR ' + escapeHtml(step.rir)) : 'RIR 1-2'}</p>
             <p class="text-[11px] ${isBisetCard ? 'text-fuchsia-200/70' : 'text-slate-400'} mt-0.5">RIR = repetições que ainda sobrariam antes da falha</p>
           </div>
-          <div class="rounded-2xl ${isBisetCard ? 'bg-fuchsia-950/50 border-fuchsia-400/40' : 'bg-white/5 border-white/15'} border p-4">
+          <div class="rounded-2xl ${isPartnerTurn ? 'bg-indigo-950/40 border-indigo-400/40' : (isBisetCard ? 'bg-fuchsia-950/50 border-fuchsia-400/40' : 'bg-white/5 border-white/15')} border p-4">
             <div class="text-[10px] font-bold uppercase tracking-wider ${isBisetCard ? 'text-fuchsia-200/80' : 'text-slate-400'} mb-2">${ex && ex.isIsometric ? 'Tempo alvo' : 'Carga atual'} (${unit})</div>
             <div class="flex items-center gap-2">
               <button type="button" onclick="adjustFocusWeight('${ex ? ex.id : ''}', -${loadStep})" class="w-12 h-12 rounded-xl bg-white/10 hover:bg-white/20 text-lg font-black">−</button>
@@ -8583,7 +8587,7 @@ Contexto do treino e do programa: ${contextSummary}`;
           </div>
         </div>
         <div class="p-4 pb-6 shrink-0">
-          <button type="button" onclick="completeFocusSet()" class="w-full py-5 rounded-2xl ${isBisetCard ? 'bg-fuchsia-400 hover:bg-fuchsia-300 text-slate-950' : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'} active:scale-[0.99] text-base font-black tracking-wide shadow-xl transition">
+          <button type="button" onclick="completeFocusSet()" class="w-full py-5 rounded-2xl ${isPartnerTurn ? 'bg-indigo-500 hover:bg-indigo-400 text-white shadow-indigo-950/50' : (isBisetCard ? 'bg-fuchsia-400 hover:bg-fuchsia-300 text-slate-950' : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950')} active:scale-[0.99] text-base font-black tracking-wide shadow-xl transition">
             ${isDirectNext && nextStep.pairRole ? `CONCLUIR · IR PARA ${nextStep.pairRole}` : (_focus.duo ? `CONCLUIR SÉRIE DE ${escapeHtml(getActorDisplayName(activeActor).toUpperCase())}` : 'CONCLUIR SÉRIE · DESCANSAR')}
           </button>
         </div>`;
