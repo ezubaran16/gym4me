@@ -1511,7 +1511,7 @@
         } else if (vals[vals.length - 1] > vals[vals.length - 2]) {
           out.push({ exId, name: ex.name, status: 'maintain', label: 'Manter e acompanhar', detail: 'Houve subida recente — consolide reps' });
         } else {
-          out.push({ exId, name: ex.name, status: 'evaluate', label: 'Avaliar progressão', detail: 'Tente +1–2 reps antes de subir carga' });
+          out.push({ exId, name: ex.name, status: 'evaluate', label: 'Carga estável', detail: 'Tente +1–2 reps antes de subir carga' });
         }
       }
       const rank = { review: 0, evaluate: 1, maintain: 2, collect: 3 };
@@ -6109,6 +6109,7 @@ Contexto do treino e do programa: ${contextSummary}`;
               <div class="text-xs font-bold text-slate-900 leading-snug line-clamp-2">${s.name}</div>
               <div class="flex items-center gap-1 mt-1 flex-wrap">
                 <span class="px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${isExact ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'} whitespace-nowrap">${s.sub}</span>
+                ${(!isExact && otherSubsInWorkout.has(s.sub)) ? `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">Foco já no treino</span>` : ''}
                 ${stimulusBadge(s.stimulus)}${lumbarBadge(s.id)}
               </div>
               <div class="text-[10px] text-slate-500 mt-0.5 leading-snug">${s.equipment}</div>
@@ -6135,8 +6136,9 @@ Contexto do treino e do programa: ${contextSummary}`;
         ? `
           <details class="mt-3 pt-2 border-t border-slate-100">
             <summary class="text-[11px] font-bold text-slate-500 cursor-pointer hover:text-slate-800 py-1">
-              Ver outras porções de ${current.muscle} (${otherMatches.length})
+              Ver outras porções de ${current.muscle} (${otherMatches.length} · muda o foco)
             </summary>
+            <p class="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-1.5 leading-snug">Estas opções pertencem a outra subdivisão de ${current.muscle}. Itens com o selo <strong>Foco já no treino</strong> repetem uma porção que você já faz hoje.</p>
             <div class="space-y-2 mt-2">${otherMatches.map(x => renderOption(x, false)).join('')}</div>
           </details>
         `
