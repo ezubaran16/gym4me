@@ -6988,6 +6988,8 @@ Contexto do treino e do programa: ${contextSummary}`;
       actorRestAlerted: { me: false, partner: false },
       actorRestPausedSec: { me: 0, partner: 0 },
       partnerSkippedUids: {},
+      undoStack: [],
+      finishedActors: { me: false, partner: false },
       duoTicker: null
     };
 
@@ -6999,10 +7001,78 @@ Contexto do treino e do programa: ${contextSummary}`;
       return last !== null && Number.isFinite(last) ? Number(last) : '';
     }
 
+    function _sanitizeText(s, maxLen = 60) {
+      return String(s ?? '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, maxLen);
+    }
+
+    function _partnerKey(name) {
+      return _sanitizeText(name, 24).toLowerCase();
+    }
+
     function ensureDuoState() {
       if (!state.partnerWeights || typeof state.partnerWeights !== 'object') state.partnerWeights = {};
       if (!state.partnerChecks || typeof state.partnerChecks !== 'object') state.partnerChecks = {};
+      if (!state.partnerProfiles || typeof state.partnerProfiles !== 'object') state.partnerProfiles = {};
       if (typeof state.partnerName !== 'string') state.partnerName = '';
+    }
+
+    function saveCurrentPartnerProfile() {
+      ensureDuoState();
+      const key = _partnerKey(state.partnerName);
+      if (!key) return;
+      state.partnerProfiles[key] = {
+        name: _sanitizeText(state.partnerName, 24),
+        weights: { ...(state.partnerWeights || {}) }
+      };
+    }
+
+    function persistDuoSession() {
+      if (!_focus.duo || !_focus.workoutCode) return;
+      state.activeDuoSession = {
+        workoutCode: _focus.workoutCode,
+        activeActor: _focus.activeActor,
+        actorIdx: { ..._focus.actorIdx },
+        actorRestEnd: { ..._focus.actorRestEnd },
+        actorRestTotal: { ..._focus.actorRestTotal },
+        actorRestAlerted: { ..._focus.actorRestAlerted },
+        partnerSkippedUids: { ...(_focus.partnerSkippedUids || {}) },
+        undoStack: (_focus.undoStack || []).slice(-30),
+        finishedActors: { ...(_focus.finishedActors || { me: false, partner: false }) },
+        updatedAt: Date.now()
+      };
+      saveState();
+    }
+
+    function clearPersistedDuoSession() {
+      if (state.activeDuoSession) {
+        delete state.activeDuoSession;
+        saveState();
+      }
+    }
+
+    function restoreDuoSessionIfMatching(workoutCode) {
+      const s = state.activeDuoSession;
+      if (!s || s.workoutCode !== workoutCode) return false;
+      // Only restore if session is from the last 8 hours
+      if (s.updatedAt && (Date.now() - s.updatedAt) > 8 * 60 * 60 * 1000) return false;
+      _focus.activeActor = (s.activeActor === 'partner') ? 'partner' : 'me';
+      _focus.actorIdx = { me: Number(s.actorIdx?.me) || 0, partner: Number(s.actorIdx?.partner) || 0 };
+      _focus.actorRestEnd = { me: s.actorRestEnd?.me || null, partner: s.actorRestEnd?.partner || null };
+      _focus.actorRestTotal = { me: Number(s.actorRestTotal?.me) || 0, partner: Number(s.actorRestTotal?.partner) || 0 };
+      _focus.actorRestAlerted = { me: !!s.actorRestAlerted?.me, partner: !!s.actorRestAlerted?.partner };
+      _focus.partnerSkippedUids = { ...(s.partnerSkippedUids || {}) };
+      _focus.undoStack = Array.isArray(s.undoStack) ? s.undoStack.slice(-30) : [];
+      _focus.finishedActors = { me: !!s.finishedActors?.me, partner: !!s.finishedActors?.partner };
+      return true;
+    }
+
+    function getActorCurrentExerciseProgress(actor) {
+      const step = _focus.queue[_focus.actorIdx[actor]] || _focus.queue[_focus.pendingIndex];
+      if (!step) return '';
+      const checksMap = getActorChecks(actor);
+      const arr = checksMap[step.uid] || [];
+      const done = arr.filter(Boolean).length;
+      return `${done}/${step.totalSets}`;
     }
 
     function getPartnerDisplayName() {
@@ -7039,6 +7109,7 @@ Contexto do treino e do programa: ${contextSummary}`;
         } else {
           state.partnerWeights[exId] = String(val).replace(',', '.');
         }
+        saveCurrentPartnerProfile();
         saveState();
       } else {
         setWeight(exId, String(val).replace(',', '.'));
@@ -7051,6 +7122,7 @@ Contexto do treino e do programa: ${contextSummary}`;
     }
 
     function findNextActorUnchecked(actor, startIdx = 0) {
+      if (_focus.finishedActors && _focus.finishedActors[actor]) return -1;
       const checksMap = getActorChecks(actor);
       const len = _focus.queue.length;
       if (!len) return -1;
@@ -7138,12 +7210,14 @@ Contexto do treino e do programa: ${contextSummary}`;
         if (!chipEl) continue;
         const rem = getActorRestRemainingSec(actor);
         const nextIdx = findNextActorUnchecked(actor, _focus.actorIdx[actor]);
+        const exProg = getActorCurrentExerciseProgress(actor);
+        const progSuffix = exProg ? ` · ${exProg}` : '';
         if (nextIdx === -1) {
           chipEl.textContent = 'Concluído';
         } else if (rem > 0) {
-          chipEl.textContent = formatFocusClock(rem);
+          chipEl.textContent = `${formatFocusClock(rem)}${progSuffix}`;
         } else {
-          chipEl.textContent = actor === _focus.activeActor ? 'Na vez' : 'Pronto';
+          chipEl.textContent = `${actor === _focus.activeActor ? 'Na vez' : 'Pronto'}${progSuffix}`;
         }
       }
       if (_focus.phase === 'rest') {
@@ -7183,6 +7257,31 @@ Contexto do treino e do programa: ${contextSummary}`;
       _focus.actorIdx[targetActor] = nextIdx;
       _focus.pendingIndex = nextIdx;
       _focus.phase = getActorRestRemainingSec(targetActor) > 0 ? 'rest' : 'set';
+      persistDuoSession();
+      renderFocusMode();
+    }
+
+    function finishSingleActorInDuo(actor) {
+      if (!_focus.open || !_focus.duo) return;
+      _focus.finishedActors[actor] = true;
+      _focus.actorRestEnd[actor] = null;
+      _focus.actorRestAlerted[actor] = false;
+      const other = actor === 'me' ? 'partner' : 'me';
+      const otherIdx = findNextActorUnchecked(other, _focus.actorIdx[other]);
+      if (otherIdx === -1) {
+        stopDuoTicker();
+        pauseActiveWorkoutClock(false);
+        _focus.phase = 'done';
+        persistDuoSession();
+        renderFocusMode();
+        return;
+      }
+      showToast(`${getActorDisplayName(actor)} finalizou! ${getActorDisplayName(other)} segue no treino.`, 'info');
+      _focus.activeActor = other;
+      _focus.actorIdx[other] = otherIdx;
+      _focus.pendingIndex = otherIdx;
+      _focus.phase = getActorRestRemainingSec(other) > 0 ? 'rest' : 'set';
+      persistDuoSession();
       renderFocusMode();
     }
 
@@ -7215,22 +7314,53 @@ Contexto do treino e do programa: ${contextSummary}`;
       renderFocusMode();
     }
 
+    function selectSavedPartnerProfile(nameKey, fromInsideFocus) {
+      ensureDuoState();
+      const prof = state.partnerProfiles[nameKey];
+      if (!prof) return;
+      saveCurrentPartnerProfile();
+      const changingPerson = _partnerKey(state.partnerName) !== nameKey;
+      state.partnerName = prof.name;
+      state.partnerWeights = { ...(prof.weights || {}) };
+      if (changingPerson) {
+        state.partnerChecks = {};
+        clearPersistedDuoSession();
+      }
+      saveState();
+      closeModal();
+      if (fromInsideFocus && _focus.open) enableDuoInsideOpenFocus();
+      else openFocusMode(true);
+    }
+
     function openDuoSetupModal(fromInsideFocus = false) {
       ensureDuoState();
       const curName = state.partnerName || '';
+      const savedKeys = Object.keys(state.partnerProfiles || {}).slice(0, 6);
+      const savedHtml = savedKeys.length ? `
+        <div>
+          <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Perfis salvos neste celular</div>
+          <div class="flex flex-wrap gap-1.5">
+            ${savedKeys.map(k => {
+              const p = state.partnerProfiles[k];
+              return `<button type="button" onclick="selectSavedPartnerProfile('${escapeHtml(k)}', ${fromInsideFocus ? 'true' : 'false'})" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-100 text-slate-800 hover:text-indigo-800 text-xs font-bold transition">${escapeHtml(p.name)}</button>`;
+            }).join('')}
+          </div>
+        </div>
+      ` : '';
       showModal(`
         <div class="flex items-start justify-between gap-2 mb-3">
           <div>
             <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-700">Modo Foco em Dupla</span>
             <h3 class="text-base font-extrabold text-slate-900 mt-0.5">Quem vai treinar com você?</h3>
-            <p class="text-[11px] text-slate-500 mt-0.5">Dois relógios independentes no mesmo celular. As cargas ficam separadas e você envia o treino dela no final.</p>
+            <p class="text-[11px] text-slate-500 mt-0.5">Perfis locais separados: trocar de dupla nunca mistura cargas nem séries marcadas.</p>
           </div>
           <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"><i data-lucide="x" class="w-4 h-4"></i></button>
         </div>
         <form onsubmit="submitDuoSetup(event, ${fromInsideFocus ? 'true' : 'false'})" class="space-y-3">
-          <input type="text" name="partnerName" value="${escapeHtml(curName)}" placeholder="Ex.: Ana" maxlength="24" required class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          ${savedHtml}
+          <input type="text" name="partnerName" value="${escapeHtml(curName)}" placeholder="Nome da nova dupla (ex.: Ana)" maxlength="24" required class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-2.5 text-[11px] text-indigo-900 leading-relaxed">
-            Seu descanso continua rodando em segundo plano enquanto ${curName ? escapeHtml(curName) : 'sua dupla'} faz a série. Ao voltar, retoma exatamente o tempo restante com opção de pular.
+            Seu descanso continua rodando em segundo plano enquanto a dupla faz a série. Ao voltar, retoma o tempo restante com opção de pular.
           </div>
           <button type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold transition">${fromInsideFocus ? 'Ativar modo em dupla agora' : 'Iniciar treino em dupla'}</button>
         </form>
@@ -7240,9 +7370,20 @@ Contexto do treino e do programa: ${contextSummary}`;
     function submitDuoSetup(e, fromInsideFocus) {
       e.preventDefault();
       ensureDuoState();
-      const name = String(new FormData(e.target).get('partnerName') || '').trim();
+      const name = _sanitizeText(new FormData(e.target).get('partnerName') || '', 24);
       if (!name) return;
+      saveCurrentPartnerProfile();
+      const nextKey = _partnerKey(name);
+      const changingPerson = _partnerKey(state.partnerName) !== nextKey;
       state.partnerName = name;
+      if (changingPerson) {
+        // Never inherit previous partner's weights or checks!
+        const existing = state.partnerProfiles[nextKey];
+        state.partnerWeights = existing && existing.weights ? { ...existing.weights } : {};
+        state.partnerChecks = {};
+        clearPersistedDuoSession();
+      }
+      saveCurrentPartnerProfile();
       saveState();
       closeModal();
       if (fromInsideFocus && _focus.open) {
@@ -7726,6 +7867,11 @@ Contexto do treino e do programa: ${contextSummary}`;
       _focus.actorRestTotal = { me: 0, partner: 0 };
       _focus.actorRestAlerted = { me: false, partner: false };
       _focus.actorRestPausedSec = { me: 0, partner: 0 };
+      _focus.undoStack = [];
+      _focus.finishedActors = { me: false, partner: false };
+      if (_focus.duo) {
+        restoreDuoSessionIfMatching(workout.code);
+      }
       refreshFocusProgress();
       const nextIdx = _focus.duo ? findNextActorUnchecked('me', 0) : findNextUncheckedIndex(0);
       const nextPartnerIdx = _focus.duo ? findNextActorUnchecked('partner', 0) : -1;
@@ -7803,8 +7949,11 @@ Contexto do treino e do programa: ${contextSummary}`;
             }
             _focus.actorRestPausedSec[actor] = 0;
           }
-          _focus.phase = (_focus.prevPhase === 'rest' && getActorRestRemainingSec(_focus.activeActor) > 0) ? 'rest' : 'set';
+          const activeRestEnd = _focus.actorRestEnd[_focus.activeActor];
+          const activeRemSec = activeRestEnd ? Math.max(0, Math.ceil((activeRestEnd - now) / 1000)) : 0;
+          _focus.phase = (_focus.prevPhase === 'rest' && activeRemSec > 0) ? 'rest' : 'set';
           startDuoTicker();
+          persistDuoSession();
           renderFocusMode();
           return;
         }
@@ -7963,7 +8112,10 @@ Contexto do treino e do programa: ${contextSummary}`;
           checksMap[cur.uid] = Array(cur.totalSets).fill(false);
         }
         checksMap[cur.uid][cur.setIdx] = true;
+        if (!Array.isArray(_focus.undoStack)) _focus.undoStack = [];
+        _focus.undoStack.push({ actor, idx: _focus.pendingIndex, uid: cur.uid, setIdx: cur.setIdx });
         saveState();
+        persistDuoSession();
         refreshFocusProgress();
 
         const nextSelfIdx = findNextActorUnchecked(actor, _focus.pendingIndex + 1);
@@ -8008,6 +8160,7 @@ Contexto do treino e do programa: ${contextSummary}`;
           _focus.pendingIndex = nextOtherIdx;
           const otherRem = getActorRestRemainingSec(other);
           _focus.phase = otherRem > 0 ? 'rest' : 'set';
+          persistDuoSession();
           renderFocusMode();
           if (otherRem <= 0) {
             announceFocusStepOnce(nextOtherIdx);
@@ -8054,6 +8207,30 @@ Contexto do treino e do programa: ${contextSummary}`;
 
     function undoLastFocusSet() {
       if (!_focus.open || !_focus.queue.length) return;
+      if (_focus.duo && Array.isArray(_focus.undoStack) && _focus.undoStack.length) {
+        const last = _focus.undoStack.pop();
+        const checksMap = getActorChecks(last.actor);
+        if (Array.isArray(checksMap[last.uid])) {
+          checksMap[last.uid][last.setIdx] = false;
+        }
+        _focus.activeActor = last.actor;
+        _focus.finishedActors[last.actor] = false;
+        _focus.actorRestEnd[last.actor] = null;
+        _focus.actorRestAlerted[last.actor] = false;
+        _focus.actorIdx[last.actor] = last.idx;
+        _focus.pendingIndex = last.idx;
+        _focus.phase = 'set';
+        stopFocusSpeech();
+        _focus.lastAnnouncedKey = null;
+        saveState();
+        persistDuoSession();
+        refreshFocusProgress();
+        const st = _focus.queue[last.idx];
+        const ex = st ? EX_MAP[st.exId] : null;
+        showToast(`Desfeita série de ${getActorDisplayName(last.actor)}: ${ex ? ex.name : 'exercício'} (S${last.setIdx + 1}).`, 'info');
+        renderFocusMode();
+        return;
+      }
       const actor = _focus.duo ? _focus.activeActor : 'me';
       const checksMap = _focus.duo ? getActorChecks(actor) : state.activeWorkoutChecks;
       let targetIdx = -1;
@@ -8098,6 +8275,7 @@ Contexto do treino e do programa: ${contextSummary}`;
           state.partnerLastLog = partnerPayload;
         }
         state.partnerChecks = {};
+        clearPersistedDuoSession();
         saveState();
       }
       closeFocusMode();
@@ -8172,7 +8350,9 @@ Contexto do treino e do programa: ${contextSummary}`;
               const isAct = activeActor === act;
               const rem = getActorRestRemainingSec(act);
               const nextActIdx = findNextActorUnchecked(act, _focus.actorIdx[act]);
-              const statusTxt = nextActIdx === -1 ? 'Concluído' : (rem > 0 ? formatFocusClock(rem) : (isAct ? 'Na vez' : 'Pronto'));
+              const exProg = getActorCurrentExerciseProgress(act);
+              const progSuffix = exProg ? ` · ${exProg}` : '';
+              const statusTxt = nextActIdx === -1 ? 'Concluído' : (rem > 0 ? `${formatFocusClock(rem)}${progSuffix}` : `${isAct ? 'Na vez' : 'Pronto'}${progSuffix}`);
               const activeCls = act === 'partner'
                 ? 'bg-indigo-500 text-white border-indigo-300 shadow-lg'
                 : 'bg-emerald-500 text-slate-950 border-emerald-200 shadow-lg';
@@ -8263,7 +8443,7 @@ Contexto do treino e do programa: ${contextSummary}`;
         const nex = step ? EX_MAP[step.exId] : null;
         const nw = step ? (_focus.duo ? getActorLoadValue(activeActor, step.exId) : getFocusLoadValue(step.exId)) : '';
         const unit = nex && nex.isIsometric ? 's' : 'kg';
-        const loadPhrase = nw !== '' && nw > 0 ? `${nw} ${unit}` : 'Peso corporal / livre';
+        const loadPhrase = nw !== '' && nw > 0 ? `${nw} ${unit}` : (nex && nex.isIsometric ? 'Tempo livre' : 'Carga não registrada');
         root.className = 'fixed inset-0 z-[95] bg-slate-900 text-white flex flex-col select-none';
         root.innerHTML = `${topBar}
           <div class="flex-1 flex flex-col items-center justify-center px-6 text-center">
@@ -8332,10 +8512,11 @@ Contexto do treino e do programa: ${contextSummary}`;
         <div class="flex-1 flex flex-col justify-center px-5 gap-4">
           <div class="flex items-center justify-between gap-2">
             <span class="px-2.5 py-1 rounded-full ${isBisetCard ? 'bg-fuchsia-500/25 border-fuchsia-400/40 text-fuchsia-100' : 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'} border text-[11px] font-extrabold uppercase tracking-wider">
-              ${isBisetCard ? 'Exercício combinado' : 'Exercício isolado'}
+              ${isBisetCard ? 'Exercício combinado' : 'Série normal'}
             </span>
             <div class="flex items-center gap-1.5">
               ${_focus.duo && activeActor === 'partner' && step ? `<button type="button" onclick="skipPartnerExerciseCurrent()" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-amber-500/30 text-amber-200 text-[11px] font-bold transition">Pular p/ ${escapeHtml(getPartnerDisplayName())}</button>` : ''}
+              ${_focus.duo && _focus.phase === 'set' ? `<button type="button" onclick="finishSingleActorInDuo('${activeActor}')" class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-emerald-500/30 text-emerald-200 text-[10px] font-bold transition" title="Finalizar só ${escapeHtml(getActorDisplayName(activeActor))}">Encerrar ${escapeHtml(getActorDisplayName(activeActor))}</button>` : ''}
               ${ex ? `<button type="button" onclick="openShortsOverlay('${ex.id}')" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-1"><i data-lucide="play-circle" class="w-4 h-4"></i>Vídeo</button>` : ''}
             </div>
           </div>
@@ -8571,7 +8752,7 @@ Contexto do treino e do programa: ${contextSummary}`;
 
     function computeProgramSignature(prog) {
       if (!prog || !Array.isArray(prog.workouts) || !prog.workouts.length) return '';
-      const raw = prog.workouts.map(w => String(w.code || '') + ':' + (w.items || []).map(i => i.exerciseId || '').join(',')).join('|');
+      const raw = prog.workouts.map(w => String(w.code || '') + ':' + (w.items || []).map(i => [i.exerciseId || '', Number(i.sets) || 0, String(i.reps || ''), String(i.rir || '')].join('~')).join(',')).join('|');
       let h = 2166136261;
       for (let i = 0; i < raw.length; i++) {
         h ^= raw.charCodeAt(i);
@@ -8589,7 +8770,6 @@ Contexto do treino e do programa: ${contextSummary}`;
       let totalVolume = 0;
       let setsCompleted = 0;
       for (const it of workout.items) {
-        if (_focus.partnerSkippedUids && _focus.partnerSkippedUids[it.uid]) continue;
         const ex = EX_MAP[it.exerciseId];
         if (!ex) continue;
         const checks = state.partnerChecks[it.uid] || [];
@@ -8693,13 +8873,14 @@ Contexto do treino e do programa: ${contextSummary}`;
         });
       }
       if (!exercises.length) throw new Error('Nenhum exercício reconhecido neste registro.');
+      const safeCode = _sanitizeText(data.c || 'A', 4).replace(/[^A-Za-z0-9]/g, '') || 'A';
       return {
-        id: String(data.id || ('plog_' + Date.now())),
-        date: data.d || new Date().toISOString(),
-        code: String(data.c || 'A'),
-        title: String(data.ti || ('Treino ' + (data.c || 'A'))),
-        programSig: String(data.ps || ''),
-        durationMin: Number(data.dm) > 0 ? Number(data.dm) : null,
+        id: _sanitizeText(data.id || ('plog_' + Date.now()), 48),
+        date: _sanitizeText(data.d || new Date().toISOString(), 40),
+        code: safeCode,
+        title: _sanitizeText(data.ti || ('Treino ' + safeCode), 60),
+        programSig: _sanitizeText(data.ps || '', 24),
+        durationMin: Number(data.dm) > 0 ? Math.min(600, Number(data.dm)) : null,
         totalVolume: Math.round(totalVolume),
         setsCompleted,
         exercises
@@ -8782,10 +8963,25 @@ Contexto do treino e do programa: ${contextSummary}`;
           <button onclick="_pendingSharedLog=null;closeModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"><i data-lucide="x" class="w-4 h-4"></i></button>
         </div>
         <div class="space-y-1.5 mb-3 max-h-48 overflow-y-auto pr-0.5">${listHtml}</div>
-        <div class="${matchesSameProgram ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900'} border rounded-xl p-2.5 text-[11px] leading-relaxed mb-3">
+        <div class="${matchesSameProgram ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900'} border rounded-xl p-2.5 text-[11px] leading-relaxed mb-2.5">
           ${matchesSameProgram
-            ? '<strong>Mesma ficha detectada!</strong> Este treino entra no histórico, migra suas cargas, soma <strong>+1 no ciclo</strong> e <strong>avança a aba Hoje</strong> para o próximo treino.'
-            : '<strong>Ficha diferente da sua.</strong> Este treino entra no histórico, migra as cargas dos exercícios feitos e soma <strong>+1 no ciclo</strong> — <strong>sem alterar sua ficha nem a aba Hoje</strong>.'}
+            ? '<strong>Mesma ficha detectada!</strong> Por padrão, salva no histórico, adota as cargas, conta no ciclo e avança a aba Hoje.'
+            : '<strong>Ficha diferente da sua.</strong> Por padrão, apenas registra no histórico e conta no ciclo — sem sobrescrever suas cargas nem mexer na aba Hoje.'}
+        </div>
+        <div class="space-y-1.5 mb-3 text-xs text-slate-700">
+          <label class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 cursor-pointer">
+            <input id="imp-log-adopt-weights" type="checkbox" ${matchesSameProgram ? 'checked' : ''} class="rounded text-indigo-600 focus:ring-indigo-500" />
+            <span>Adotar cargas deste treino como minhas atuais</span>
+          </label>
+          <label class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 cursor-pointer">
+            <input id="imp-log-count-cycle" type="checkbox" checked class="rounded text-indigo-600 focus:ring-indigo-500" />
+            <span>Contar +1 treino neste ciclo</span>
+          </label>
+          ${matchesSameProgram ? `
+          <label class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 cursor-pointer">
+            <input id="imp-log-advance-queue" type="checkbox" checked class="rounded text-indigo-600 focus:ring-indigo-500" />
+            <span>Avançar fila da aba Hoje para o próximo treino</span>
+          </label>` : ''}
         </div>
         <div class="flex gap-2">
           <button type="button" onclick="_pendingSharedLog=null;closeModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 text-xs font-bold text-slate-700">Cancelar</button>
@@ -8803,15 +8999,24 @@ Contexto do treino e do programa: ${contextSummary}`;
         showToast('Este treino já havia sido importado.', 'info');
         return;
       }
-      // Migrate informed weights to receiver's own weights
-      if (!state.weights || typeof state.weights !== 'object') state.weights = {};
-      for (const ex of decoded.exercises) {
-        if (ex.weight > 0) {
-          state.weights[ex.exerciseId] = String(ex.weight);
-        }
-      }
+      const adoptEl = document.getElementById('imp-log-adopt-weights');
+      const countEl = document.getElementById('imp-log-count-cycle');
+      const advanceEl = document.getElementById('imp-log-advance-queue');
       const mySig = computeProgramSignature(state.program);
       const matchesSameProgram = Boolean(decoded.programSig && mySig && decoded.programSig === mySig);
+
+      const adoptWeights = adoptEl ? !!adoptEl.checked : matchesSameProgram;
+      const countInCycle = countEl ? !!countEl.checked : true;
+      const advanceQueue = advanceEl ? !!advanceEl.checked : matchesSameProgram;
+
+      if (adoptWeights) {
+        if (!state.weights || typeof state.weights !== 'object') state.weights = {};
+        for (const ex of decoded.exercises) {
+          if (ex.weight > 0) {
+            state.weights[ex.exerciseId] = String(ex.weight);
+          }
+        }
+      }
 
       state.history.unshift({
         id: 'log_' + Date.now(),
@@ -8822,14 +9027,14 @@ Contexto do treino e do programa: ${contextSummary}`;
         title: decoded.title,
         locationName: '',
         durationMin: decoded.durationMin || null,
-        programId: state.program ? state.program.id : null,
+        programId: (countInCycle && state.program) ? state.program.id : null,
         logMode: 'duo_import',
         totalVolume: decoded.totalVolume || 0,
         setsCompleted: decoded.setsCompleted || 0,
         exercises: decoded.exercises
       });
 
-      if (matchesSameProgram && state.program && Array.isArray(state.program.workouts)) {
+      if (advanceQueue && matchesSameProgram && state.program && Array.isArray(state.program.workouts)) {
         if (!Array.isArray(state.program.completedInCycle)) state.program.completedInCycle = [];
         if (!state.program.completedInCycle.includes(decoded.code)) {
           state.program.completedInCycle.push(decoded.code);
@@ -8932,10 +9137,11 @@ Contexto do treino e do programa: ${contextSummary}`;
       };
       state.profile = nextProfile;
       state.program = {
+        version: 3,
         id: 'shared_' + Date.now(),
         createdAt: new Date().toISOString(),
         profile: nextProfile,
-        splitName: decoded.splitName,
+        splitName: _sanitizeText(decoded.splitName, 80),
         cycleNumber: 1,
         cycleCarryOverWorkouts: 0,
         workouts: decoded.workouts,
