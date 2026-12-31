@@ -3686,6 +3686,16 @@ Responda APENAS um JSON válido neste formato exato:
             <p class="text-[11px] text-slate-500 mt-2.5 leading-relaxed bg-slate-50 p-2.5 rounded-xl border border-slate-100">
               Ao refazer, os treinos <strong>já realizados continuam salvos</strong> na sua Evolução; apenas os pendentes são substituídos pelo novo programa.
             </p>
+            <div class="grid grid-cols-2 gap-2 mt-2.5">
+              <button type="button" onclick="openShareProgramModal()" class="py-2 px-3 rounded-xl bg-brand-50 hover:bg-brand-100 border border-brand-200 text-brand-800 text-[11px] font-bold flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
+                <span>Compartilhar ficha</span>
+              </button>
+              <button type="button" onclick="openImportProgramModal()" class="py-2 px-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-bold flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                <span>Importar ficha</span>
+              </button>
+            </div>
           </div>
 
           ${(state.lastCycleReport && !state.lastCycleReport.dismissed && state.lastCycleReport.cycleNumber > 1 && state.lastCycleReport.cycleNumber === state.program.cycleNumber) ? `
@@ -7886,12 +7896,308 @@ Contexto do treino e do programa: ${contextSummary}`;
       }
     });
 
+    // =========================================================================
+    // COMPARTILHAR / IMPORTAR FICHA (sem login — mantém cargas e histórico!)
+    // =========================================================================
+    let _pendingSharedProgram = null;
+
+    function _utf8ToBase64Url(str) {
+      const bytes = new TextEncoder().encode(str);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+    }
+
+    function _base64UrlToUtf8(b64url) {
+      let b64 = String(b64url || '').replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4) b64 += '=';
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder().decode(bytes);
+    }
+
+    function encodeSharedProgram(prog) {
+      const p = (prog && prog.profile) || state.profile || {};
+      const payload = {
+        v: 1,
+        sn: prog.splitName || 'Programa Gym4Me',
+        p: {
+          days: Number(p.days) || 3,
+          level: p.level || 'Intermediário',
+          goal: p.goal || 'Hipertrofia',
+          splitType: p.splitType || 'auto',
+          volumeMode: p.volumeMode || 'padrao',
+          emphasis: p.emphasis || 'equilibrado'
+        },
+        w: (prog.workouts || []).map(w => ({
+          c: w.code,
+          t: w.title,
+          s: w.subtitle || '',
+          i: (w.items || []).map(it => [
+            it.exerciseId,
+            Number(it.sets) || 3,
+            it.reps || '8-12',
+            it.rir || '1-2',
+            it.isPrimary ? 1 : 0
+          ])
+        }))
+      };
+      return 'GYM4ME:' + _utf8ToBase64Url(JSON.stringify(payload));
+    }
+
+    function decodeSharedProgram(raw) {
+      let txt = String(raw || '').trim();
+      if (!txt) throw new Error('Cole um código ou link válido.');
+      // Accept full URL containing #share=... or ?share=...
+      const hashMatch = txt.match(/[#&?]share=([^&\s]+)/i);
+      if (hashMatch) txt = decodeURIComponent(hashMatch[1]);
+      if (txt.startsWith('GYM4ME:')) txt = txt.slice(7).trim();
+      if (!txt) throw new Error('Código de ficha vazio.');
+      let data;
+      try {
+        data = JSON.parse(_base64UrlToUtf8(txt));
+      } catch (_) {
+        throw new Error('Código inválido ou incompleto.');
+      }
+      if (!data || !Array.isArray(data.w) || !data.w.length) {
+        throw new Error('A ficha não contém treinos válidos.');
+      }
+      const workouts = [];
+      let totalExercises = 0;
+      let skippedCount = 0;
+      for (const rw of data.w) {
+        const items = [];
+        for (const ri of (rw.i || [])) {
+          const exId = Array.isArray(ri) ? ri[0] : (ri && ri.exerciseId);
+          if (!exId || !EX_MAP[exId]) { skippedCount++; continue; }
+          const sets = Array.isArray(ri) ? Number(ri[1]) : Number(ri.sets);
+          const reps = Array.isArray(ri) ? ri[2] : ri.reps;
+          const rir = Array.isArray(ri) ? ri[3] : ri.rir;
+          const isPrimary = Array.isArray(ri) ? !!ri[4] : !!ri.isPrimary;
+          items.push({
+            uid: String(rw.c || 'A') + '_' + exId + '_' + Math.random().toString(36).slice(2, 6),
+            exerciseId: exId,
+            isPrimary,
+            sets: Math.max(1, Math.min(8, sets || 3)),
+            reps: String(reps || '8-12'),
+            rir: String(rir || '1-2'),
+            note: ''
+          });
+          totalExercises++;
+        }
+        if (items.length) {
+          workouts.push({
+            code: String(rw.c || String.fromCharCode(65 + workouts.length)),
+            title: String(rw.t || ('Treino ' + (rw.c || ''))),
+            subtitle: String(rw.s || ''),
+            items
+          });
+        }
+      }
+      if (!workouts.length) throw new Error('Nenhum exercício reconhecido nesta ficha.');
+      return {
+        splitName: String(data.sn || 'Programa Compartilhado'),
+        profile: data.p || {},
+        workouts,
+        totalExercises,
+        skippedCount
+      };
+    }
+
+    function _copyTextSimple(txt, okMsg) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => showToast(okMsg, 'success')).catch(() => fallbackCopy(txt));
+      } else {
+        fallbackCopy(txt);
+      }
+    }
+
+    function copyShareCode() {
+      const code = encodeSharedProgram(state.program);
+      _copyTextSimple(code, 'Código da ficha copiado!');
+    }
+
+    function copyShareLink() {
+      const code = encodeSharedProgram(state.program);
+      const base = (window.location && window.location.origin && window.location.origin !== 'null')
+        ? (window.location.origin + window.location.pathname)
+        : 'https://ezubaran16.github.io/gym4me/';
+      const url = `${base}#share=${encodeURIComponent(code)}`;
+      _copyTextSimple(url, 'Link da ficha copiado!');
+    }
+
+    function openShareProgramModal() {
+      const prog = state.program;
+      if (!prog || !Array.isArray(prog.workouts) || !prog.workouts.length) {
+        showToast('Nenhum programa disponível para compartilhar.', 'warning');
+        return;
+      }
+      const code = encodeSharedProgram(prog);
+      const base = (window.location && window.location.origin && window.location.origin !== 'null')
+        ? (window.location.origin + window.location.pathname)
+        : 'https://ezubaran16.github.io/gym4me/';
+      const link = `${base}#share=${encodeURIComponent(code)}`;
+      const totalEx = prog.workouts.reduce((acc, w) => acc + (w.items || []).length, 0);
+      const waText = `Vamos treinar a mesma ficha no Gym4Me! (${prog.splitName} · ${prog.workouts.length} treinos · ${totalEx} exercícios)\n\nAbra este link:\n${link}\n\nOu copie o código e cole em Programa → Importar ficha:\n${code}`;
+      const waHref = `https://wa.me/?text=${encodeURIComponent(waText)}`;
+      showModal(`
+        <div class="flex items-start justify-between gap-2 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-slate-900">Compartilhar ficha</h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(prog.splitName)} · ${prog.workouts.length} treinos · ${totalEx} exercícios</p>
+          </div>
+          <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+        <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 text-[11px] text-emerald-900 leading-relaxed mb-3">
+          Vai <strong>somente a prescrição</strong> (treinos, exercícios, séries e reps). Suas cargas, histórico, nome e chave Gemini <strong>não</strong> são enviados.
+        </div>
+        <div class="space-y-2">
+          <a href="${waHref}" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-2 transition">
+            <i data-lucide="message-circle" class="w-4 h-4"></i>
+            <span>Enviar no WhatsApp</span>
+          </a>
+          <button type="button" onclick="copyShareCode()" class="w-full py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-2 transition">
+            <i data-lucide="copy" class="w-4 h-4"></i>
+            <span>Copiar código (recomendado)</span>
+          </button>
+          <button type="button" onclick="copyShareLink()" class="w-full py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center justify-center gap-2 transition">
+            <i data-lucide="link" class="w-4 h-4"></i>
+            <span>Copiar link</span>
+          </button>
+        </div>
+        <p class="text-[10px] text-slate-400 mt-3 leading-snug">
+          Dica: pelo <strong>código</strong> nunca há erro de navegador interno do WhatsApp — a pessoa só cola em <em>Programa → Importar ficha</em> dentro do app dela.
+        </p>
+      `);
+    }
+
+    function openImportProgramModal() {
+      showModal(`
+        <div class="flex items-start justify-between gap-2 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-slate-900">Importar ficha</h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">Cole o código <strong>GYM4ME:...</strong> ou o link recebido.</p>
+          </div>
+          <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+        <form onsubmit="handleImportProgramSubmit(event)" class="space-y-3">
+          <textarea name="rawCode" rows="4" placeholder="GYM4ME:..." class="w-full p-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-[11px] font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500"></textarea>
+          <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 text-[11px] text-emerald-900 leading-relaxed">
+            Suas cargas, histórico de treinos, evolução, nome, fixados e chave Gemini ficam <strong>100% preservados</strong>.
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold transition">Visualizar ficha</button>
+        </form>
+      `);
+    }
+
+    function handleImportProgramSubmit(e) {
+      e.preventDefault();
+      const raw = new FormData(e.target).get('rawCode') || '';
+      try {
+        const decoded = decodeSharedProgram(raw);
+        previewSharedProgram(decoded);
+      } catch (err) {
+        showToast((err && err.message) || 'Não foi possível ler o código.', 'warning');
+      }
+    }
+
+    function previewSharedProgram(decoded) {
+      _pendingSharedProgram = decoded;
+      const listHtml = decoded.workouts.map(w => `
+        <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs">
+          <div class="font-bold text-slate-900">${escapeHtml(w.title || ('Treino ' + w.code))}</div>
+          <div class="text-[10px] text-slate-500 mt-0.5">${w.items.length} exercícios · ${w.items.slice(0, 3).map(it => EX_MAP[it.exerciseId]?.name || '').filter(Boolean).join(', ')}${w.items.length > 3 ? '...' : ''}</div>
+        </div>
+      `).join('');
+      showModal(`
+        <div class="flex items-start justify-between gap-2 mb-3">
+          <div>
+            <span class="text-[10px] font-bold uppercase tracking-wider text-brand-700">Ficha compartilhada</span>
+            <h3 class="text-base font-extrabold text-slate-900 mt-0.5">${escapeHtml(decoded.splitName)}</h3>
+            <p class="text-[11px] text-slate-500">${decoded.workouts.length} treinos · ${decoded.totalExercises} exercícios</p>
+          </div>
+          <button onclick="_pendingSharedProgram=null;closeModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+        <div class="space-y-1.5 mb-3 max-h-48 overflow-y-auto pr-0.5">${listHtml}</div>
+        <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 text-[11px] text-emerald-900 leading-relaxed mb-3">
+          Ao importar, sua contagem e progresso começam independentes nesta ficha. <strong>Suas cargas, histórico, nome, fixados e chave Gemini continuam salvos.</strong>
+        </div>
+        <div class="flex gap-2">
+          <button type="button" onclick="_pendingSharedProgram=null;closeModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 text-xs font-bold text-slate-700">Cancelar</button>
+          <button type="button" onclick="confirmImportSharedProgram()" class="flex-1 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-xs font-bold text-white">Usar esta ficha</button>
+        </div>
+      `);
+    }
+
+    function confirmImportSharedProgram() {
+      const decoded = _pendingSharedProgram;
+      _pendingSharedProgram = null;
+      if (!decoded || !decoded.workouts || !decoded.workouts.length) return;
+      const curProf = (state.program && state.program.profile) || state.profile || {};
+      const nextProfile = {
+        days: Number(decoded.profile.days) || curProf.days || 3,
+        level: decoded.profile.level || curProf.level || 'Intermediário',
+        goal: decoded.profile.goal || curProf.goal || 'Hipertrofia',
+        splitType: decoded.profile.splitType || 'auto',
+        volumeMode: decoded.profile.volumeMode || 'padrao',
+        emphasis: decoded.profile.emphasis || 'equilibrado',
+        // Keep personal voice/safety preferences of the receiver!
+        gender: curProf.gender || 'homem',
+        lumbarCare: !!curProf.lumbarCare,
+        userName: state.userName || curProf.userName || ''
+      };
+      state.profile = nextProfile;
+      state.program = {
+        id: 'shared_' + Date.now(),
+        createdAt: new Date().toISOString(),
+        profile: nextProfile,
+        splitName: decoded.splitName,
+        cycleNumber: 1,
+        cycleCarryOverWorkouts: 0,
+        workouts: decoded.workouts,
+        completedInCycle: []
+      };
+      state.lastCycleReport = null;
+      state.activeWorkoutChecks = {};
+      state.sessionOverrides = {};
+      state.lastSwapUndo = null;
+      lastInteractedUid = null;
+      expandedCompletedUids = new Set();
+      state.selectedWorkoutCode = state.program.workouts[0].code;
+      state.chat.push({
+        role: 'coach',
+        text: `Ficha importada: ${decoded.splitName} (${decoded.workouts.length} treinos · ${decoded.totalExercises} exercícios). Suas cargas e histórico foram mantidos e a contagem agora é independente neste aparelho!`
+      });
+      saveState();
+      closeModal();
+      showToast(`Ficha "${decoded.splitName}" importada!`, 'success');
+      switchTab('programa');
+    }
+
+    function checkIncomingSharedProgramLink() {
+      try {
+        const href = window.location.href || '';
+        const m = href.match(/[#&?]share=([^&]+)/i);
+        if (!m) return;
+        const rawCode = decodeURIComponent(m[1]);
+        if (window.history && window.history.replaceState) {
+          window.history.replaceState({}, '', window.location.pathname);
+        }
+        const decoded = decodeSharedProgram(rawCode);
+        setTimeout(() => previewSharedProgram(decoded), 250);
+      } catch (err) {
+        showToast('Não foi possível abrir o link de ficha compartilhada.', 'warning');
+      }
+    }
+
     window.addEventListener('DOMContentLoaded', () => {
       refreshActiveLocationOverrides();
       render();
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('./sw.js').catch(() => {});
       }
+      checkIncomingSharedProgramLink();
       if (!state.tourSeen) {
         setTimeout(() => startAppTour(0), 650);
       }
