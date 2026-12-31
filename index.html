@@ -3118,10 +3118,16 @@ Responda APENAS um JSON válido neste formato exato:
             ${(() => {
               const hasProgress = checkedSets > 0 || (state.activeWorkoutTimer && state.activeWorkoutTimer.workoutCode === workout.code && (state.activeWorkoutTimer.elapsedMs > 0 || state.activeWorkoutTimer.runningSince));
               const realMinBtn = typeof getActiveWorkoutElapsedMin === 'function' ? getActiveWorkoutElapsedMin(workout.code) : 0;
-              return `<button id="btn-hoje-focus-cta" type="button" onclick="openFocusMode()" class="mt-3 w-full py-3.5 px-4 rounded-2xl ${hasProgress ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-amber-900/30' : 'bg-emerald-400 hover:bg-emerald-300 text-slate-950 shadow-emerald-900/30'} active:scale-[0.99] text-sm font-black tracking-wide flex items-center justify-center gap-2 shadow-lg transition">
-                <i data-lucide="play" class="w-4 h-4 fill-current"></i>
-                <span>${hasProgress ? `RETOMAR TREINO (${checkedSets}/${totalSets}${realMinBtn > 0 ? ` · ${realMinBtn} min` : ''})` : 'INICIAR TREINO'}</span>
-              </button>`;
+              return `<div class="mt-3 flex items-stretch gap-2">
+                <button id="btn-hoje-focus-cta" type="button" onclick="openFocusMode(false)" class="flex-1 py-3.5 px-4 rounded-2xl ${hasProgress ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-amber-900/30' : 'bg-emerald-400 hover:bg-emerald-300 text-slate-950 shadow-emerald-900/30'} active:scale-[0.99] text-sm font-black tracking-wide flex items-center justify-center gap-2 shadow-lg transition">
+                  <i data-lucide="play" class="w-4 h-4 fill-current"></i>
+                  <span>${hasProgress ? `RETOMAR (${checkedSets}/${totalSets}${realMinBtn > 0 ? ` · ${realMinBtn} min` : ''})` : 'INICIAR TREINO'}</span>
+                </button>
+                <button type="button" onclick="openDuoSetupModal(false)" class="shrink-0 px-3.5 rounded-2xl bg-indigo-500/90 hover:bg-indigo-400 text-white text-xs font-extrabold flex flex-col items-center justify-center gap-0.5 shadow-lg transition" title="Modo Foco em Dupla">
+                  <i data-lucide="users" class="w-4 h-4"></i>
+                  <span class="text-[10px] leading-none">Em dupla</span>
+                </button>
+              </div>`;
             })()}
             ${bisetInfo.pairs.length ? `
               <button type="button" onclick="toggleBisetMode()" class="mt-3 w-full py-2 px-3 rounded-xl border text-[11px] font-bold flex items-center justify-between transition ${
@@ -3693,7 +3699,7 @@ Responda APENAS um JSON válido neste formato exato:
               </button>
               <button type="button" onclick="openImportProgramModal()" class="py-2 px-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-bold flex items-center justify-center gap-1.5 transition">
                 <i data-lucide="download" class="w-3.5 h-3.5"></i>
-                <span>Importar ficha</span>
+                <span>Importar ficha / treino</span>
               </button>
             </div>
           </div>
@@ -6973,7 +6979,16 @@ Contexto do treino e do programa: ${contextSummary}`;
       pendingIndex: 0,
       estMinutes: 0,
       bumpHandled: false,
-      historyPushed: false
+      historyPushed: false,
+      duo: false,
+      activeActor: 'me',
+      actorIdx: { me: 0, partner: 0 },
+      actorRestEnd: { me: null, partner: null },
+      actorRestTotal: { me: 0, partner: 0 },
+      actorRestAlerted: { me: false, partner: false },
+      actorRestPausedSec: { me: 0, partner: 0 },
+      partnerSkippedUids: {},
+      duoTicker: null
     };
 
     function getFocusLoadValue(exId) {
@@ -6982,6 +6997,275 @@ Contexto do treino e do programa: ${contextSummary}`;
       }
       const last = typeof getLastRecordedLoad === 'function' ? getLastRecordedLoad(exId) : null;
       return last !== null && Number.isFinite(last) ? Number(last) : '';
+    }
+
+    function ensureDuoState() {
+      if (!state.partnerWeights || typeof state.partnerWeights !== 'object') state.partnerWeights = {};
+      if (!state.partnerChecks || typeof state.partnerChecks !== 'object') state.partnerChecks = {};
+      if (typeof state.partnerName !== 'string') state.partnerName = '';
+    }
+
+    function getPartnerDisplayName() {
+      ensureDuoState();
+      const n = String(state.partnerName || '').trim();
+      return n || 'Dupla';
+    }
+
+    function getActorDisplayName(actor) {
+      if (actor === 'partner') return getPartnerDisplayName();
+      const me = typeof getFocusUserName === 'function' ? getFocusUserName() : '';
+      return me || 'Você';
+    }
+
+    function getActorChecks(actor) {
+      ensureDuoState();
+      return actor === 'partner' ? state.partnerChecks : state.activeWorkoutChecks;
+    }
+
+    function getActorLoadValue(actor, exId) {
+      ensureDuoState();
+      if (actor === 'partner') {
+        const v = state.partnerWeights[exId];
+        return (v !== undefined && v !== null && v !== '') ? Number(v) : '';
+      }
+      return getFocusLoadValue(exId);
+    }
+
+    function setActorWeight(actor, exId, val) {
+      ensureDuoState();
+      if (actor === 'partner') {
+        if (val === '' || val === null || val === undefined) {
+          delete state.partnerWeights[exId];
+        } else {
+          state.partnerWeights[exId] = String(val).replace(',', '.');
+        }
+        saveState();
+      } else {
+        setWeight(exId, String(val).replace(',', '.'));
+      }
+    }
+
+    function isStepSkippedForActor(actor, step) {
+      if (actor !== 'partner' || !step) return false;
+      return !!(_focus.partnerSkippedUids && _focus.partnerSkippedUids[step.uid]);
+    }
+
+    function findNextActorUnchecked(actor, startIdx = 0) {
+      const checksMap = getActorChecks(actor);
+      const len = _focus.queue.length;
+      if (!len) return -1;
+      for (let i = Math.max(0, startIdx); i < len; i++) {
+        const s = _focus.queue[i];
+        if (isStepSkippedForActor(actor, s)) continue;
+        const arr = checksMap[s.uid] || [];
+        if (!arr[s.setIdx]) return i;
+      }
+      for (let i = 0; i < Math.min(len, Math.max(0, startIdx)); i++) {
+        const s = _focus.queue[i];
+        if (isStepSkippedForActor(actor, s)) continue;
+        const arr = checksMap[s.uid] || [];
+        if (!arr[s.setIdx]) return i;
+      }
+      return -1;
+    }
+
+    function getActorProgress(actor) {
+      const checksMap = getActorChecks(actor);
+      let done = 0;
+      let total = 0;
+      for (const s of _focus.queue) {
+        if (isStepSkippedForActor(actor, s)) continue;
+        total++;
+        const arr = checksMap[s.uid] || [];
+        if (arr[s.setIdx]) done++;
+      }
+      return { done, total };
+    }
+
+    function getActorRestRemainingSec(actor) {
+      if (_focus.phase === 'paused') {
+        return Math.max(0, Number(_focus.actorRestPausedSec[actor]) || 0);
+      }
+      const end = _focus.actorRestEnd[actor];
+      if (!end) return 0;
+      return Math.max(0, Math.ceil((end - Date.now()) / 1000));
+    }
+
+    function stopDuoTicker() {
+      if (_focus.duoTicker) {
+        clearInterval(_focus.duoTicker);
+        _focus.duoTicker = null;
+      }
+    }
+
+    function startDuoTicker() {
+      stopDuoTicker();
+      _focus.duoTicker = setInterval(() => {
+        if (!_focus.open || !_focus.duo || _focus.phase === 'paused' || _focus.phase === 'done') {
+          return;
+        }
+        const now = Date.now();
+        for (const actor of ['me', 'partner']) {
+          const end = _focus.actorRestEnd[actor];
+          if (end && now >= end && !_focus.actorRestAlerted[actor]) {
+            _focus.actorRestAlerted[actor] = true;
+            _focus.actorRestEnd[actor] = null;
+            playTimerDoneAlert();
+            if (_focus.activeActor === actor && _focus.phase === 'rest') {
+              _focus.phase = 'set';
+              renderFocusMode();
+              const targetIdx = _focus.actorIdx[actor];
+              setTimeout(() => {
+                if (_focus.open && _focus.duo && _focus.activeActor === actor && _focus.phase === 'set') {
+                  announceFocusStepOnce(targetIdx);
+                }
+              }, 250);
+              continue;
+            } else {
+              const name = getActorDisplayName(actor);
+              showToast(`Descanso de ${name} encerrado!`, 'info');
+            }
+          }
+        }
+        updateDuoDom();
+      }, 250);
+    }
+
+    function updateDuoDom() {
+      if (!_focus.duo) return;
+      for (const actor of ['me', 'partner']) {
+        const chipEl = document.getElementById('duo-chip-status-' + actor);
+        if (!chipEl) continue;
+        const rem = getActorRestRemainingSec(actor);
+        const nextIdx = findNextActorUnchecked(actor, _focus.actorIdx[actor]);
+        if (nextIdx === -1) {
+          chipEl.textContent = 'Concluído';
+        } else if (rem > 0) {
+          chipEl.textContent = formatFocusClock(rem);
+        } else {
+          chipEl.textContent = actor === _focus.activeActor ? 'Na vez' : 'Pronto';
+        }
+      }
+      if (_focus.phase === 'rest') {
+        const actor = _focus.activeActor;
+        const rem = getActorRestRemainingSec(actor);
+        const total = Math.max(1, _focus.actorRestTotal[actor] || 1);
+        const clock = document.getElementById('focus-rest-clock');
+        const bar = document.getElementById('focus-rest-bar');
+        if (clock) clock.textContent = formatFocusClock(rem);
+        if (bar) bar.style.width = `${Math.min(100, Math.max(0, (rem / total) * 100))}%`;
+      }
+    }
+
+    function switchFocusActor(targetActor) {
+      if (!_focus.open || !_focus.duo) return;
+      if (targetActor !== 'me' && targetActor !== 'partner') return;
+      if (_focus.phase === 'paused' || _focus.phase === 'done') return;
+      _focus.activeActor = targetActor;
+      const nextIdx = findNextActorUnchecked(targetActor, _focus.actorIdx[targetActor]);
+      if (nextIdx === -1) {
+        const other = targetActor === 'me' ? 'partner' : 'me';
+        const otherIdx = findNextActorUnchecked(other, _focus.actorIdx[other]);
+        if (otherIdx === -1) {
+          stopDuoTicker();
+          _focus.phase = 'done';
+          renderFocusMode();
+          return;
+        }
+        _focus.activeActor = other;
+        _focus.actorIdx[other] = otherIdx;
+        _focus.pendingIndex = otherIdx;
+        _focus.phase = getActorRestRemainingSec(other) > 0 ? 'rest' : 'set';
+        showToast(`${getActorDisplayName(targetActor)} já concluiu tudo!`, 'info');
+        renderFocusMode();
+        return;
+      }
+      _focus.actorIdx[targetActor] = nextIdx;
+      _focus.pendingIndex = nextIdx;
+      _focus.phase = getActorRestRemainingSec(targetActor) > 0 ? 'rest' : 'set';
+      renderFocusMode();
+    }
+
+    function skipPartnerExerciseCurrent() {
+      if (!_focus.open || !_focus.duo || _focus.activeActor !== 'partner') return;
+      const cur = _focus.queue[_focus.pendingIndex];
+      if (!cur) return;
+      _focus.partnerSkippedUids[cur.uid] = true;
+      _focus.actorRestEnd.partner = null;
+      _focus.actorRestAlerted.partner = false;
+      const exName = EX_MAP[cur.exId] ? EX_MAP[cur.exId].name : 'exercício';
+      showToast(`${getPartnerDisplayName()} pulou ${exName}.`, 'info');
+      const nextPartnerIdx = findNextActorUnchecked('partner', _focus.pendingIndex + 1);
+      if (nextPartnerIdx !== -1) {
+        _focus.actorIdx.partner = nextPartnerIdx;
+      }
+      const nextMeIdx = findNextActorUnchecked('me', _focus.actorIdx.me);
+      if (nextMeIdx !== -1) {
+        _focus.activeActor = 'me';
+        _focus.actorIdx.me = nextMeIdx;
+        _focus.pendingIndex = nextMeIdx;
+        _focus.phase = getActorRestRemainingSec('me') > 0 ? 'rest' : 'set';
+      } else if (nextPartnerIdx !== -1) {
+        _focus.pendingIndex = nextPartnerIdx;
+        _focus.phase = 'set';
+      } else {
+        stopDuoTicker();
+        _focus.phase = 'done';
+      }
+      renderFocusMode();
+    }
+
+    function openDuoSetupModal(fromInsideFocus = false) {
+      ensureDuoState();
+      const curName = state.partnerName || '';
+      showModal(`
+        <div class="flex items-start justify-between gap-2 mb-3">
+          <div>
+            <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-700">Modo Foco em Dupla</span>
+            <h3 class="text-base font-extrabold text-slate-900 mt-0.5">Quem vai treinar com você?</h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">Dois relógios independentes no mesmo celular. As cargas ficam separadas e você envia o treino dela no final.</p>
+          </div>
+          <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+        <form onsubmit="submitDuoSetup(event, ${fromInsideFocus ? 'true' : 'false'})" class="space-y-3">
+          <input type="text" name="partnerName" value="${escapeHtml(curName)}" placeholder="Ex.: Ana" maxlength="24" required class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-2.5 text-[11px] text-indigo-900 leading-relaxed">
+            Seu descanso continua rodando em segundo plano enquanto ${curName ? escapeHtml(curName) : 'sua dupla'} faz a série. Ao voltar, retoma exatamente o tempo restante com opção de pular.
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold transition">${fromInsideFocus ? 'Ativar modo em dupla agora' : 'Iniciar treino em dupla'}</button>
+        </form>
+      `);
+    }
+
+    function submitDuoSetup(e, fromInsideFocus) {
+      e.preventDefault();
+      ensureDuoState();
+      const name = String(new FormData(e.target).get('partnerName') || '').trim();
+      if (!name) return;
+      state.partnerName = name;
+      saveState();
+      closeModal();
+      if (fromInsideFocus && _focus.open) {
+        enableDuoInsideOpenFocus();
+      } else {
+        openFocusMode(true);
+      }
+    }
+
+    function enableDuoInsideOpenFocus() {
+      ensureDuoState();
+      _focus.duo = true;
+      _focus.activeActor = 'me';
+      _focus.partnerSkippedUids = {};
+      _focus.actorRestEnd = { me: _focus.restEndTime || null, partner: null };
+      _focus.actorRestTotal = { me: _focus.restTotalSec || 0, partner: 0 };
+      _focus.actorRestAlerted = { me: false, partner: false };
+      _focus.actorRestPausedSec = { me: _focus.restRemainingPausedSec || 0, partner: 0 };
+      _focus.actorIdx = { me: _focus.pendingIndex || 0, partner: Math.max(0, findNextActorUnchecked('partner', 0)) };
+      stopFocusRestTimer();
+      startDuoTicker();
+      showToast(`Modo em dupla ativo com ${getPartnerDisplayName()}!`, 'success');
+      renderFocusMode();
     }
 
     const _ttsCache = new Map();
@@ -7257,11 +7541,15 @@ Contexto do treino e do programa: ${contextSummary}`;
       }
     }
 
-    function buildFocusStepText(step) {
+    function buildFocusStepText(step, actorOverride = null) {
       if (!step || !EX_MAP[step.exId]) return '';
       const nex = EX_MAP[step.exId];
-      const w = getFocusLoadValue(step.exId);
+      const actor = actorOverride || (_focus.duo ? _focus.activeActor : 'me');
+      const w = _focus.duo ? getActorLoadValue(actor, step.exId) : getFocusLoadValue(step.exId);
       const wText = w !== '' && w > 0 ? `, com ${w} ${nex.isIsometric ? 'segundos' : 'quilos'}` : '';
+      if (_focus.duo) {
+        return `Vez de ${getActorDisplayName(actor)}: ${nex.name}${wText}`;
+      }
       const _un = getFocusUserName();
       return `${_un ? _un + ', i' : 'I'}nicie ${nex.name}${wText}`;
     }
@@ -7279,7 +7567,7 @@ Contexto do treino e do programa: ${contextSummary}`;
     function announceFocusStepOnce(idx) {
       const step = _focus.queue[idx];
       if (!step) return;
-      const stepKey = `${_focus.workoutCode}|${idx}|${step.uid}|${step.setIdx}`;
+      const stepKey = `${_focus.workoutCode}|${_focus.duo ? _focus.activeActor : 'me'}|${idx}|${step.uid}|${step.setIdx}`;
       if (_focus.lastAnnouncedKey === stepKey) return;
       _focus.lastAnnouncedKey = stepKey;
       const text = buildFocusStepText(step);
@@ -7415,7 +7703,7 @@ Contexto do treino e do programa: ${contextSummary}`;
       }
     }
 
-    function openFocusMode() {
+    function openFocusMode(duoRequested = false) {
       const baseW = getNextPendingWorkout();
       if (!baseW) return;
       const { workout, override: sessionOv } = getEffectiveWorkout(baseW);
@@ -7425,30 +7713,47 @@ Contexto do treino e do programa: ${contextSummary}`;
       unlockTimerAudio();
       requestTimerWakeLock();
 
+      ensureDuoState();
       _focus.open = true;
       _focus.workoutCode = workout.code;
       _focus.queue = buildFocusQueue(workout, bisetOn, bisetInfo);
       _focus.estMinutes = typeof estimateWorkoutMinutes === 'function' ? estimateWorkoutMinutes(workout, bisetOn) : 0;
       _focus.bumpHandled = false;
+      _focus.duo = !!duoRequested;
+      _focus.activeActor = 'me';
+      _focus.partnerSkippedUids = {};
+      _focus.actorRestEnd = { me: null, partner: null };
+      _focus.actorRestTotal = { me: 0, partner: 0 };
+      _focus.actorRestAlerted = { me: false, partner: false };
+      _focus.actorRestPausedSec = { me: 0, partner: 0 };
       refreshFocusProgress();
-      const nextIdx = findNextUncheckedIndex(0);
+      const nextIdx = _focus.duo ? findNextActorUnchecked('me', 0) : findNextUncheckedIndex(0);
+      const nextPartnerIdx = _focus.duo ? findNextActorUnchecked('partner', 0) : -1;
+      _focus.actorIdx = { me: Math.max(0, nextIdx), partner: Math.max(0, nextPartnerIdx) };
       _focus.lastAnnouncedKey = null;
-      if (nextIdx === -1) {
+      if (nextIdx === -1 && (!_focus.duo || nextPartnerIdx === -1)) {
         _focus.phase = 'done';
         _focus.pendingIndex = 0;
         pauseActiveWorkoutClock(false);
       } else {
+        if (_focus.duo && nextIdx === -1 && nextPartnerIdx !== -1) {
+          _focus.activeActor = 'partner';
+          _focus.pendingIndex = nextPartnerIdx;
+        } else {
+          _focus.pendingIndex = Math.max(0, nextIdx);
+        }
         _focus.phase = 'set';
-        _focus.pendingIndex = nextIdx;
         startActiveWorkoutClock(workout.code);
         if (state.focusVoice) {
           try { getFocusAudioContext(); } catch (_) {}
-          prefetchFocusNextVoice(nextIdx);
+          prefetchFocusNextVoice(_focus.pendingIndex);
         }
-        const upcomingIdx = findNextUncheckedIndex(nextIdx + 1);
+        const upcomingIdx = findNextUncheckedIndex(_focus.pendingIndex + 1);
         if (upcomingIdx !== -1) prefetchFocusNextVoice(upcomingIdx);
       }
       stopFocusRestTimer();
+      stopDuoTicker();
+      if (_focus.duo && _focus.phase !== 'done') startDuoTicker();
       startFocusClockTicker();
       try {
         if (!_focus.historyPushed && window.history && window.history.pushState) {
@@ -7465,6 +7770,7 @@ Contexto do treino e do programa: ${contextSummary}`;
       pauseActiveWorkoutClock(false);
       _focus.open = false;
       stopFocusRestTimer();
+      stopDuoTicker();
       stopFocusClockTicker();
       releaseTimerWakeLock();
       const el = document.getElementById('focus-mode-overlay');
@@ -7487,6 +7793,21 @@ Contexto do treino e do programa: ${contextSummary}`;
       if (_focus.phase === 'paused') {
         startActiveWorkoutClock(_focus.workoutCode);
         requestTimerWakeLock();
+        if (_focus.duo) {
+          const now = Date.now();
+          for (const actor of ['me', 'partner']) {
+            const p = Number(_focus.actorRestPausedSec[actor]) || 0;
+            if (p > 0) {
+              _focus.actorRestEnd[actor] = now + p * 1000;
+              _focus.actorRestAlerted[actor] = false;
+            }
+            _focus.actorRestPausedSec[actor] = 0;
+          }
+          _focus.phase = (_focus.prevPhase === 'rest' && getActorRestRemainingSec(_focus.activeActor) > 0) ? 'rest' : 'set';
+          startDuoTicker();
+          renderFocusMode();
+          return;
+        }
         if (_focus.prevPhase === 'rest' && _focus.restRemainingPausedSec > 0) {
           startFocusRest(_focus.restRemainingPausedSec, _focus.pendingIndex, true);
         } else {
@@ -7496,7 +7817,14 @@ Contexto do treino e do programa: ${contextSummary}`;
         return;
       }
       _focus.prevPhase = _focus.phase;
-      if (_focus.phase === 'rest' && _focus.restEndTime) {
+      if (_focus.duo) {
+        for (const actor of ['me', 'partner']) {
+          const end = _focus.actorRestEnd[actor];
+          _focus.actorRestPausedSec[actor] = end ? Math.max(0, Math.ceil((end - Date.now()) / 1000)) : 0;
+          _focus.actorRestEnd[actor] = null;
+        }
+        stopDuoTicker();
+      } else if (_focus.phase === 'rest' && _focus.restEndTime) {
         _focus.restRemainingPausedSec = Math.max(0, Math.ceil((_focus.restEndTime - Date.now()) / 1000));
         stopFocusRestTimer();
       } else {
@@ -7511,19 +7839,41 @@ Contexto do treino e do programa: ${contextSummary}`;
     function adjustFocusWeight(exId, delta) {
       const ex = EX_MAP[exId];
       if (!ex) return;
-      const curRaw = getFocusLoadValue(exId);
+      const actor = _focus.duo ? _focus.activeActor : 'me';
+      const curRaw = _focus.duo ? getActorLoadValue(actor, exId) : getFocusLoadValue(exId);
       const cur = curRaw === '' ? 0 : Number(curRaw);
       const next = Math.max(0, Math.round((cur + delta) * 2) / 2);
-      setWeight(exId, next === 0 ? '' : String(next));
+      if (_focus.duo) {
+        setActorWeight(actor, exId, next === 0 ? '' : String(next));
+      } else {
+        setWeight(exId, next === 0 ? '' : String(next));
+      }
       renderFocusMode();
     }
 
     function setFocusWeightDirect(exId, val) {
-      setWeight(exId, String(val).replace(',', '.'));
+      if (_focus.duo) {
+        setActorWeight(_focus.activeActor, exId, val);
+      } else {
+        setWeight(exId, String(val).replace(',', '.'));
+      }
     }
 
     function adjustFocusRest(deltaSec) {
-      if (_focus.phase !== 'rest' || !_focus.restEndTime) return;
+      if (_focus.phase !== 'rest') return;
+      if (_focus.duo) {
+        const actor = _focus.activeActor;
+        if (!_focus.actorRestEnd[actor]) return;
+        _focus.actorRestEnd[actor] += deltaSec * 1000;
+        _focus.actorRestTotal[actor] = Math.max(10, (_focus.actorRestTotal[actor] || 0) + deltaSec);
+        if (Date.now() >= _focus.actorRestEnd[actor]) {
+          skipFocusRest(true);
+        } else {
+          updateDuoDom();
+        }
+        return;
+      }
+      if (!_focus.restEndTime) return;
       _focus.restEndTime += deltaSec * 1000;
       _focus.restTotalSec = Math.max(10, _focus.restTotalSec + deltaSec);
       if (Date.now() >= _focus.restEndTime) {
@@ -7560,6 +7910,25 @@ Contexto do treino e do programa: ${contextSummary}`;
 
     function skipFocusRest(fromTimerEnd = false) {
       if (!_focus.open || _focus.phase !== 'rest') return;
+      if (_focus.duo) {
+        const actor = _focus.activeActor;
+        _focus.actorRestEnd[actor] = null;
+        _focus.actorRestAlerted[actor] = false;
+        _focus.phase = 'set';
+        renderFocusMode();
+        if (fromTimerEnd) {
+          playTimerDoneAlert();
+          const targetIdx = _focus.pendingIndex;
+          setTimeout(() => {
+            if (_focus.open && _focus.duo && _focus.activeActor === actor && _focus.phase === 'set' && _focus.pendingIndex === targetIdx) {
+              announceFocusStepOnce(targetIdx);
+            }
+          }, 250);
+        } else {
+          announceFocusStepOnce(_focus.pendingIndex);
+        }
+        return;
+      }
       stopFocusRestTimer();
       _focus.phase = 'set';
       renderFocusMode();
@@ -7580,17 +7949,85 @@ Contexto do treino e do programa: ${contextSummary}`;
 
     function completeFocusSet() {
       const _nowTap = Date.now();
-      if (_focus.lastCompleteAt && (_nowTap - _focus.lastCompleteAt) < 600) return;
+      if (_focus.lastCompleteAt && (_nowTap - _focus.lastCompleteAt) < 400) return;
       _focus.lastCompleteAt = _nowTap;
       const cur = _focus.queue[_focus.pendingIndex];
       if (!cur) return;
+      unlockTimerAudio();
+
+      if (_focus.duo) {
+        const actor = _focus.activeActor;
+        const other = actor === 'me' ? 'partner' : 'me';
+        const checksMap = getActorChecks(actor);
+        if (!Array.isArray(checksMap[cur.uid])) {
+          checksMap[cur.uid] = Array(cur.totalSets).fill(false);
+        }
+        checksMap[cur.uid][cur.setIdx] = true;
+        saveState();
+        refreshFocusProgress();
+
+        const nextSelfIdx = findNextActorUnchecked(actor, _focus.pendingIndex + 1);
+        const nextOtherIdx = findNextActorUnchecked(other, _focus.actorIdx[other]);
+
+        // Direct A1 -> A2 bi-set transition stays on the SAME actor (0s rest)
+        if ((Number(cur.restSec) || 0) <= 0 && nextSelfIdx !== -1) {
+          _focus.actorIdx[actor] = nextSelfIdx;
+          _focus.pendingIndex = nextSelfIdx;
+          _focus.phase = 'set';
+          renderFocusMode();
+          announceFocusStepOnce(nextSelfIdx);
+          return;
+        }
+
+        // Start this actor's independent background rest clock if they still have sets
+        if (nextSelfIdx !== -1) {
+          const restSec = Math.max(10, Number(cur.restSec) || 60);
+          _focus.actorIdx[actor] = nextSelfIdx;
+          _focus.actorRestTotal[actor] = restSec;
+          _focus.actorRestEnd[actor] = Date.now() + restSec * 1000;
+          _focus.actorRestAlerted[actor] = false;
+        } else {
+          _focus.actorRestEnd[actor] = null;
+        }
+
+        // Both done!
+        if (nextSelfIdx === -1 && nextOtherIdx === -1) {
+          stopDuoTicker();
+          pauseActiveWorkoutClock(false);
+          _focus.phase = 'done';
+          playTimerDoneAlert();
+          speakFocusText('Treino em dupla concluído! Parabéns!');
+          renderFocusMode();
+          return;
+        }
+
+        // Alternate to the other actor if they still have pending sets
+        if (nextOtherIdx !== -1) {
+          _focus.activeActor = other;
+          _focus.actorIdx[other] = nextOtherIdx;
+          _focus.pendingIndex = nextOtherIdx;
+          const otherRem = getActorRestRemainingSec(other);
+          _focus.phase = otherRem > 0 ? 'rest' : 'set';
+          renderFocusMode();
+          if (otherRem <= 0) {
+            announceFocusStepOnce(nextOtherIdx);
+          }
+          return;
+        }
+
+        // Other is already done; stay on current actor (show their rest)
+        _focus.pendingIndex = nextSelfIdx;
+        _focus.phase = getActorRestRemainingSec(actor) > 0 ? 'rest' : 'set';
+        renderFocusMode();
+        return;
+      }
+
       if (!Array.isArray(state.activeWorkoutChecks[cur.uid])) {
         state.activeWorkoutChecks[cur.uid] = Array(cur.totalSets).fill(false);
       }
       state.activeWorkoutChecks[cur.uid][cur.setIdx] = true;
       saveState();
       refreshFocusProgress();
-      unlockTimerAudio();
 
       const nextIdx = findNextUncheckedIndex(_focus.pendingIndex + 1);
       if (nextIdx === -1) {
@@ -7617,10 +8054,12 @@ Contexto do treino e do programa: ${contextSummary}`;
 
     function undoLastFocusSet() {
       if (!_focus.open || !_focus.queue.length) return;
+      const actor = _focus.duo ? _focus.activeActor : 'me';
+      const checksMap = _focus.duo ? getActorChecks(actor) : state.activeWorkoutChecks;
       let targetIdx = -1;
       for (let i = _focus.queue.length - 1; i >= 0; i--) {
         const s = _focus.queue[i];
-        const arr = state.activeWorkoutChecks[s.uid] || [];
+        const arr = checksMap[s.uid] || [];
         if (arr[s.setIdx]) {
           targetIdx = i;
           break;
@@ -7628,10 +8067,16 @@ Contexto do treino e do programa: ${contextSummary}`;
       }
       if (targetIdx === -1) return;
       const st = _focus.queue[targetIdx];
-      if (Array.isArray(state.activeWorkoutChecks[st.uid])) {
-        state.activeWorkoutChecks[st.uid][st.setIdx] = false;
+      if (Array.isArray(checksMap[st.uid])) {
+        checksMap[st.uid][st.setIdx] = false;
       }
-      stopFocusRestTimer();
+      if (_focus.duo) {
+        _focus.actorRestEnd[actor] = null;
+        _focus.actorRestAlerted[actor] = false;
+        _focus.actorIdx[actor] = targetIdx;
+      } else {
+        stopFocusRestTimer();
+      }
       stopFocusSpeech();
       _focus.lastAnnouncedKey = null;
       _focus.pendingIndex = targetIdx;
@@ -7639,14 +8084,27 @@ Contexto do treino e do programa: ${contextSummary}`;
       saveState();
       refreshFocusProgress();
       const ex = EX_MAP[st.exId];
-      showToast(`Voltando para ${ex ? ex.name : 'a série anterior'} (S${st.setIdx + 1}).`, 'info');
+      showToast(`Voltando para ${ex ? ex.name : 'a série anterior'} (S${st.setIdx + 1})${_focus.duo ? ' · ' + getActorDisplayName(actor) : ''}.`, 'info');
       renderFocusMode();
     }
 
     function finishFocusWorkout() {
       const code = _focus.workoutCode;
+      const wasDuo = !!_focus.duo;
+      let partnerPayload = null;
+      if (wasDuo && typeof buildPartnerWorkoutLogPayload === 'function') {
+        partnerPayload = buildPartnerWorkoutLogPayload(code);
+        if (partnerPayload && partnerPayload.exercises && partnerPayload.exercises.length) {
+          state.partnerLastLog = partnerPayload;
+        }
+        state.partnerChecks = {};
+        saveState();
+      }
       closeFocusMode();
       if (code && typeof finishWorkout === 'function') finishWorkout(code);
+      if (wasDuo && partnerPayload && partnerPayload.exercises && partnerPayload.exercises.length && typeof openSharePartnerLogModal === 'function') {
+        setTimeout(() => openSharePartnerLogModal(partnerPayload), 350);
+      }
     }
 
     function formatFocusClock(sec) {
@@ -7671,9 +8129,13 @@ Contexto do treino e do programa: ${contextSummary}`;
     function renderFocusMode() {
       const root = document.getElementById('focus-mode-overlay');
       if (!root || !_focus.open) return;
+      const activeActor = _focus.duo ? _focus.activeActor : 'me';
+      const activeChecksMap = _focus.duo ? getActorChecks(activeActor) : state.activeWorkoutChecks;
       const step = _focus.queue[_focus.pendingIndex];
-      const nextStep = _focus.queue[findNextUncheckedIndex(_focus.pendingIndex + 1)];
-      const progPct = _focus.totalSets ? Math.round((_focus.completedSets / _focus.totalSets) * 100) : 0;
+      const nextStepIdx = _focus.duo ? findNextActorUnchecked(activeActor, _focus.pendingIndex + 1) : findNextUncheckedIndex(_focus.pendingIndex + 1);
+      const nextStep = nextStepIdx !== -1 ? _focus.queue[nextStepIdx] : null;
+      const actorProg = _focus.duo ? getActorProgress(activeActor) : { done: _focus.completedSets, total: _focus.totalSets };
+      const progPct = actorProg.total ? Math.round((actorProg.done / actorProg.total) * 100) : 0;
       const elapsedSec = Math.floor(getActiveWorkoutElapsedMs(_focus.workoutCode) / 1000);
       const elapsedMin = Math.round(elapsedSec / 60);
       const isBisetCard = _focus.phase === 'set' && !!(step && step.pairLetter);
@@ -7686,7 +8148,7 @@ Contexto do treino e do programa: ${contextSummary}`;
           </button>
           <div class="text-center leading-tight">
             <div class="text-[10px] font-bold uppercase tracking-wider text-white/65">Treino ${_focus.workoutCode || ''} · <span id="focus-elapsed-clock" class="tabular-nums">${formatFocusClock(elapsedSec)}</span></div>
-            <div class="text-xs font-extrabold text-white">${_focus.completedSets}/${_focus.totalSets} séries · ${progPct}%</div>
+            <div class="text-xs font-extrabold text-white">${actorProg.done}/${actorProg.total} séries · ${progPct}%</div>
           </div>
           <div class="flex items-center gap-1.5">
             ${_focus.phase !== 'done' ? `
@@ -7694,11 +8156,36 @@ Contexto do treino e do programa: ${contextSummary}`;
                 <i data-lucide="${_focus.phase === 'paused' ? 'play' : 'pause'}" class="w-3.5 h-3.5"></i>
               </button>
             ` : ''}
+            ${!_focus.duo && _focus.phase !== 'done' ? `
+              <button type="button" onclick="openDuoSetupModal(true)" class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-indigo-500/40 text-white/90 text-[10px] font-bold flex items-center gap-1 transition" title="Treinar em dupla">
+                <i data-lucide="users" class="w-3.5 h-3.5"></i>
+              </button>
+            ` : ''}
             <button type="button" onclick="toggleFocusVoice()" class="px-2.5 py-1.5 rounded-xl ${state.focusVoice ? 'bg-brand-500 text-white' : 'bg-white/10 text-white/75'} text-xs font-bold flex items-center gap-1 transition" title="Aviso por voz">
               <i data-lucide="${state.focusVoice ? 'volume-2' : 'volume-x'}" class="w-3.5 h-3.5"></i>
             </button>
           </div>
         </div>
+        ${_focus.duo ? `
+          <div class="px-4 pb-2 grid grid-cols-2 gap-2 shrink-0">
+            ${['me', 'partner'].map(act => {
+              const isAct = activeActor === act;
+              const rem = getActorRestRemainingSec(act);
+              const nextActIdx = findNextActorUnchecked(act, _focus.actorIdx[act]);
+              const statusTxt = nextActIdx === -1 ? 'Concluído' : (rem > 0 ? formatFocusClock(rem) : (isAct ? 'Na vez' : 'Pronto'));
+              const activeCls = act === 'partner'
+                ? 'bg-indigo-500 text-white border-indigo-300 shadow-lg'
+                : 'bg-emerald-500 text-slate-950 border-emerald-200 shadow-lg';
+              const idleCls = rem > 0
+                ? 'bg-amber-500/15 text-amber-100 border-amber-400/40'
+                : 'bg-white/10 text-white/80 border-white/15';
+              return `<button type="button" onclick="switchFocusActor('${act}')" class="px-3 py-1.5 rounded-xl border text-left transition ${isAct ? activeCls : idleCls}">
+                <div class="text-[11px] font-black truncate">${escapeHtml(getActorDisplayName(act))}</div>
+                <div id="duo-chip-status-${act}" class="text-[10px] font-bold tabular-nums opacity-90">${statusTxt}</div>
+              </button>`;
+            }).join('')}
+          </div>
+        ` : ''}
         <div class="px-4 pb-2 shrink-0">
           <div class="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
             <div class="h-full ${isBisetCard ? 'bg-fuchsia-400' : 'bg-emerald-400'} rounded-full transition-all duration-300" style="width:${progPct}%"></div>
@@ -7770,17 +8257,18 @@ Contexto do treino e do programa: ${contextSummary}`;
       }
 
       if (_focus.phase === 'rest') {
-        const rem = _focus.restEndTime ? Math.max(0, Math.ceil((_focus.restEndTime - Date.now()) / 1000)) : 0;
-        const pctBar = _focus.restTotalSec > 0 ? Math.min(100, Math.max(0, (rem / _focus.restTotalSec) * 100)) : 0;
+        const rem = _focus.duo ? getActorRestRemainingSec(activeActor) : (_focus.restEndTime ? Math.max(0, Math.ceil((_focus.restEndTime - Date.now()) / 1000)) : 0);
+        const restTotalForBar = _focus.duo ? Math.max(1, _focus.actorRestTotal[activeActor] || 60) : _focus.restTotalSec;
+        const pctBar = restTotalForBar > 0 ? Math.min(100, Math.max(0, (rem / restTotalForBar) * 100)) : 0;
         const nex = step ? EX_MAP[step.exId] : null;
-        const nw = step ? getFocusLoadValue(step.exId) : '';
+        const nw = step ? (_focus.duo ? getActorLoadValue(activeActor, step.exId) : getFocusLoadValue(step.exId)) : '';
         const unit = nex && nex.isIsometric ? 's' : 'kg';
         const loadPhrase = nw !== '' && nw > 0 ? `${nw} ${unit}` : 'Peso corporal / livre';
         root.className = 'fixed inset-0 z-[95] bg-slate-900 text-white flex flex-col select-none';
         root.innerHTML = `${topBar}
           <div class="flex-1 flex flex-col items-center justify-center px-6 text-center">
             <div class="px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-200 text-[11px] font-extrabold uppercase tracking-wider mb-4">
-              Em descanso${step && step.pairLetter ? ` · Par ${step.pairLetter}` : ''}
+              Em descanso${_focus.duo ? ' · ' + escapeHtml(getActorDisplayName(activeActor)) : ''}${step && step.pairLetter ? ` · Par ${step.pairLetter}` : ''}
             </div>
             <div id="focus-rest-clock" class="text-7xl font-black tabular-nums tracking-tight text-white">${formatFocusClock(rem)}</div>
             <div class="mt-4 w-full max-w-xs h-2 bg-white/10 rounded-full overflow-hidden">
@@ -7810,10 +8298,10 @@ Contexto do treino e do programa: ${contextSummary}`;
 
       const ex = step ? EX_MAP[step.exId] : null;
       const unit = ex && ex.isIsometric ? 's' : 'kg';
-      const wVal = step ? getFocusLoadValue(step.exId) : '';
+      const wVal = step ? (_focus.duo ? getActorLoadValue(activeActor, step.exId) : getFocusLoadValue(step.exId)) : '';
       const loadStep = ex && ex.isIsometric ? 5 : 2;
       const isDirectNext = step && (Number(step.restSec) || 0) <= 0 && nextStep;
-      const arrChecks = step ? (state.activeWorkoutChecks[step.uid] || []) : [];
+      const arrChecks = step ? (activeChecksMap[step.uid] || []) : [];
       const pills = step ? Array.from({ length: step.totalSets }, (_, idx) => {
         const done = !!arrChecks[idx];
         const curPill = idx === step.setIdx;
@@ -7846,7 +8334,10 @@ Contexto do treino e do programa: ${contextSummary}`;
             <span class="px-2.5 py-1 rounded-full ${isBisetCard ? 'bg-fuchsia-500/25 border-fuchsia-400/40 text-fuchsia-100' : 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'} border text-[11px] font-extrabold uppercase tracking-wider">
               ${isBisetCard ? 'Exercício combinado' : 'Exercício isolado'}
             </span>
-            ${ex ? `<button type="button" onclick="openShortsOverlay('${ex.id}')" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-1"><i data-lucide="play-circle" class="w-4 h-4"></i>Vídeo</button>` : ''}
+            <div class="flex items-center gap-1.5">
+              ${_focus.duo && activeActor === 'partner' && step ? `<button type="button" onclick="skipPartnerExerciseCurrent()" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-amber-500/30 text-amber-200 text-[11px] font-bold transition">Pular p/ ${escapeHtml(getPartnerDisplayName())}</button>` : ''}
+              ${ex ? `<button type="button" onclick="openShortsOverlay('${ex.id}')" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-1"><i data-lucide="play-circle" class="w-4 h-4"></i>Vídeo</button>` : ''}
+            </div>
           </div>
           <div>
             <div class="text-xs font-bold uppercase tracking-wider ${isBisetCard ? 'text-fuchsia-200/80' : 'text-slate-400'}">${ex ? escapeHtml(ex.muscle + (ex.sub ? ' · ' + ex.sub : '')) : ''}</div>
@@ -7862,7 +8353,11 @@ Contexto do treino e do programa: ${contextSummary}`;
               <button type="button" onclick="adjustFocusWeight('${ex ? ex.id : ''}', ${loadStep})" class="w-12 h-12 rounded-xl bg-white/10 hover:bg-white/20 text-lg font-black">+</button>
             </div>
             ${(() => {
-              if (!ex || typeof getLastRecordedLoad !== 'function') return '';
+              if (!ex) return '';
+              if (_focus.duo && activeActor === 'partner') {
+                return `<div class="text-[11px] text-indigo-200/90 text-center mt-2">Carga de <strong>${escapeHtml(getPartnerDisplayName())}</strong> (separada da sua)</div>`;
+              }
+              if (typeof getLastRecordedLoad !== 'function') return '';
               const lastLoad = getLastRecordedLoad(ex.id);
               if (lastLoad !== null && Number.isFinite(lastLoad)) {
                 return `<div class="text-[11px] ${isBisetCard ? 'text-fuchsia-200/80' : 'text-slate-400'} text-center mt-2">Último registro: <strong class="text-white/90">${lastLoad} ${unit}</strong></div>`;
@@ -7878,7 +8373,7 @@ Contexto do treino e do programa: ${contextSummary}`;
         </div>
         <div class="p-4 pb-6 shrink-0">
           <button type="button" onclick="completeFocusSet()" class="w-full py-5 rounded-2xl ${isBisetCard ? 'bg-fuchsia-400 hover:bg-fuchsia-300 text-slate-950' : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'} active:scale-[0.99] text-base font-black tracking-wide shadow-xl transition">
-            ${isDirectNext && nextStep.pairRole ? `CONCLUIR · IR PARA ${nextStep.pairRole}` : 'CONCLUIR SÉRIE · DESCANSAR'}
+            ${isDirectNext && nextStep.pairRole ? `CONCLUIR · IR PARA ${nextStep.pairRole}` : (_focus.duo ? `CONCLUIR SÉRIE DE ${escapeHtml(getActorDisplayName(activeActor).toUpperCase())}` : 'CONCLUIR SÉRIE · DESCANSAR')}
           </button>
         </div>`;
       if (window.lucide) lucide.createIcons();
@@ -8072,31 +8567,319 @@ Contexto do treino e do programa: ${contextSummary}`;
       `);
     }
 
+    let _pendingSharedLog = null;
+
+    function computeProgramSignature(prog) {
+      if (!prog || !Array.isArray(prog.workouts) || !prog.workouts.length) return '';
+      const raw = prog.workouts.map(w => String(w.code || '') + ':' + (w.items || []).map(i => i.exerciseId || '').join(',')).join('|');
+      let h = 2166136261;
+      for (let i = 0; i < raw.length; i++) {
+        h ^= raw.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return 'ps_' + (h >>> 0).toString(36);
+    }
+
+    function buildPartnerWorkoutLogPayload(code) {
+      ensureDuoState();
+      const baseW = (state.program && state.program.workouts || []).find(w => w.code === code);
+      if (!baseW) return null;
+      const { workout } = getEffectiveWorkout(baseW);
+      const exList = [];
+      let totalVolume = 0;
+      let setsCompleted = 0;
+      for (const it of workout.items) {
+        if (_focus.partnerSkippedUids && _focus.partnerSkippedUids[it.uid]) continue;
+        const ex = EX_MAP[it.exerciseId];
+        if (!ex) continue;
+        const checks = state.partnerChecks[it.uid] || [];
+        const doneSets = checks.filter(Boolean).length;
+        if (doneSets <= 0) continue;
+        const rawW = state.partnerWeights[ex.id];
+        const numW = (rawW !== undefined && rawW !== null && rawW !== '') ? Number(rawW) : 0;
+        const w = Number.isFinite(numW) && numW > 0 ? numW : 0;
+        const weightSource = w > 0 ? 'informed' : 'none';
+        const repParts = String(it.reps || '10').replace(/s/gi, '').split('-').map(n => parseInt(n, 10)).filter(n => !Number.isNaN(n));
+        const repAvg = ex.isIsometric ? 0 : (repParts.length >= 2 ? (repParts[0] + repParts[1]) / 2 : (repParts[0] || 10));
+        if (weightSource !== 'none') totalVolume += w * repAvg * doneSets;
+        setsCompleted += doneSets;
+        exList.push({
+          exerciseId: ex.id,
+          name: ex.name,
+          muscle: ex.muscle,
+          stimulus: ex.stimulus,
+          weight: w,
+          weightSource,
+          sets: doneSets,
+          reps: it.reps || '10'
+        });
+      }
+      if (!exList.length) return null;
+      const realDurationMin = typeof getActiveWorkoutElapsedMin === 'function' ? getActiveWorkoutElapsedMin(workout.code) : 0;
+      return {
+        v: 1,
+        type: 'log',
+        id: 'plog_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        date: new Date().toISOString(),
+        code: workout.code,
+        title: workout.title || ('Treino ' + workout.code),
+        programSig: computeProgramSignature(state.program),
+        partnerName: getPartnerDisplayName(),
+        durationMin: realDurationMin > 0 ? realDurationMin : null,
+        totalVolume: Math.round(totalVolume),
+        setsCompleted,
+        exercises: exList
+      };
+    }
+
+    function encodeSharedLog(logObj) {
+      const compact = {
+        v: 1,
+        t: 'log',
+        id: logObj.id,
+        d: logObj.date,
+        c: logObj.code,
+        ti: logObj.title,
+        ps: logObj.programSig || '',
+        dm: logObj.durationMin || 0,
+        e: (logObj.exercises || []).map(x => [
+          x.exerciseId,
+          Number(x.weight) || 0,
+          Number(x.sets) || 1,
+          x.reps || '10'
+        ])
+      };
+      return 'GYM4ME-LOG:' + _utf8ToBase64Url(JSON.stringify(compact));
+    }
+
+    function decodeSharedLog(raw) {
+      let txt = String(raw || '').trim();
+      const hashMatch = txt.match(/[#&?]log=([^&s]+)/i);
+      if (hashMatch) txt = decodeURIComponent(hashMatch[1]);
+      if (txt.startsWith('GYM4ME-LOG:')) txt = txt.slice(11).trim();
+      if (!txt) throw new Error('Código de treino vazio.');
+      let data;
+      try {
+        data = JSON.parse(_base64UrlToUtf8(txt));
+      } catch (_) {
+        throw new Error('Código de treino inválido ou incompleto.');
+      }
+      if (!data || data.t !== 'log' || !Array.isArray(data.e) || !data.e.length) {
+        throw new Error('O código não contém um treino válido.');
+      }
+      const exercises = [];
+      let totalVolume = 0;
+      let setsCompleted = 0;
+      for (const row of data.e) {
+        const exId = row[0];
+        const ex = EX_MAP[exId];
+        if (!ex) continue;
+        const w = Number(row[1]) || 0;
+        const sets = Math.max(1, Number(row[2]) || 1);
+        const reps = String(row[3] || '10');
+        const repParts = reps.replace(/s/gi, '').split('-').map(n => parseInt(n, 10)).filter(n => !Number.isNaN(n));
+        const repAvg = ex.isIsometric ? 0 : (repParts.length >= 2 ? (repParts[0] + repParts[1]) / 2 : (repParts[0] || 10));
+        if (w > 0) totalVolume += w * repAvg * sets;
+        setsCompleted += sets;
+        exercises.push({
+          exerciseId: ex.id,
+          name: ex.name,
+          muscle: ex.muscle,
+          stimulus: ex.stimulus,
+          weight: w,
+          weightSource: w > 0 ? 'informed' : 'none',
+          sets,
+          reps
+        });
+      }
+      if (!exercises.length) throw new Error('Nenhum exercício reconhecido neste registro.');
+      return {
+        id: String(data.id || ('plog_' + Date.now())),
+        date: data.d || new Date().toISOString(),
+        code: String(data.c || 'A'),
+        title: String(data.ti || ('Treino ' + (data.c || 'A'))),
+        programSig: String(data.ps || ''),
+        durationMin: Number(data.dm) > 0 ? Number(data.dm) : null,
+        totalVolume: Math.round(totalVolume),
+        setsCompleted,
+        exercises
+      };
+    }
+
+    function openSharePartnerLogModal(payload) {
+      const code = encodeSharedLog(payload);
+      const baseUrl = window.location.origin + window.location.pathname;
+      const link = baseUrl + '#log=' + encodeURIComponent(code);
+      const pName = escapeHtml(payload.partnerName || getPartnerDisplayName());
+      const waText = encodeURIComponent(`Aqui está seu registro do ${payload.title} no Gym4Me! Abra o link ou cole o código em Programa → Importar ficha / treino:\n\n${code}`);
+      window._lastShareLogCode = code;
+      window._lastShareLogLink = link;
+      showModal(`
+        <div class="flex items-start justify-between gap-2 mb-3">
+          <div>
+            <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-700">Treino em dupla finalizado</span>
+            <h3 class="text-base font-extrabold text-slate-900 mt-0.5">Enviar treino de ${pName}</h3>
+            <p class="text-[11px] text-slate-500">${escapeHtml(payload.title)} · ${payload.setsCompleted} séries · ${payload.exercises.length} exercícios</p>
+          </div>
+          <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+        <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 text-[11px] text-emerald-900 leading-relaxed mb-3">
+          Vai <strong>somente</strong> o registro de ${pName} (exercícios, séries, cargas e reps). Nenhum dado seu nem sua chave Gemini vão junto.
+        </div>
+        <a href="https://wa.me/?text=${waText}" target="_blank" rel="noopener" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-2 transition mb-2">
+          <i data-lucide="message-circle" class="w-4 h-4"></i>
+          <span>Enviar pelo WhatsApp</span>
+        </a>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="copyTextWithToast(window._lastShareLogCode, 'Código do treino copiado!')" class="py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition">
+            <i data-lucide="copy" class="w-4 h-4"></i>
+            <span>Copiar código</span>
+          </button>
+          <button type="button" onclick="copyTextWithToast(window._lastShareLogLink, 'Link do treino copiado!')" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+            <i data-lucide="link" class="w-4 h-4"></i>
+            <span>Copiar link</span>
+          </button>
+        </div>
+      `);
+    }
+
+    function copyTextWithToast(txt, msg) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(String(txt || '')).then(() => showToast(msg, 'success')).catch(() => showToast('Não foi possível copiar.', 'warning'));
+      } else {
+        showToast('Copie manualmente pelo texto.', 'info');
+      }
+    }
+
+    function previewSharedLog(decoded) {
+      const alreadyExists = (state.history || []).some(h => h.externalLogId && h.externalLogId === decoded.id);
+      if (alreadyExists) {
+        showToast('Este treino em dupla já está no seu histórico!', 'info');
+        return;
+      }
+      _pendingSharedLog = decoded;
+      const mySig = computeProgramSignature(state.program);
+      const matchesSameProgram = Boolean(decoded.programSig && mySig && decoded.programSig === mySig);
+      const dateLabel = (() => {
+        try { return new Date(decoded.date).toLocaleDateString('pt-BR'); } catch (_) { return ''; }
+      })();
+      const listHtml = decoded.exercises.map(ex => `
+        <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
+          <div class="min-w-0">
+            <div class="font-bold text-slate-900 truncate">${escapeHtml(ex.name)}</div>
+            <div class="text-[10px] text-slate-500">${ex.sets}x ${escapeHtml(ex.reps)}</div>
+          </div>
+          <div class="shrink-0 text-xs font-black text-indigo-700">${ex.weight > 0 ? ex.weight + ' kg' : 'Livre'}</div>
+        </div>
+      `).join('');
+      showModal(`
+        <div class="flex items-start justify-between gap-2 mb-3">
+          <div>
+            <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-700">Treino em dupla</span>
+            <h3 class="text-base font-extrabold text-slate-900 mt-0.5">${escapeHtml(decoded.title)}${dateLabel ? ' · ' + dateLabel : ''}</h3>
+            <p class="text-[11px] text-slate-500">${decoded.exercises.length} exercícios · ${decoded.setsCompleted} séries</p>
+          </div>
+          <button onclick="_pendingSharedLog=null;closeModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+        <div class="space-y-1.5 mb-3 max-h-48 overflow-y-auto pr-0.5">${listHtml}</div>
+        <div class="${matchesSameProgram ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900'} border rounded-xl p-2.5 text-[11px] leading-relaxed mb-3">
+          ${matchesSameProgram
+            ? '<strong>Mesma ficha detectada!</strong> Este treino entra no histórico, migra suas cargas, soma <strong>+1 no ciclo</strong> e <strong>avança a aba Hoje</strong> para o próximo treino.'
+            : '<strong>Ficha diferente da sua.</strong> Este treino entra no histórico, migra as cargas dos exercícios feitos e soma <strong>+1 no ciclo</strong> — <strong>sem alterar sua ficha nem a aba Hoje</strong>.'}
+        </div>
+        <div class="flex gap-2">
+          <button type="button" onclick="_pendingSharedLog=null;closeModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 text-xs font-bold text-slate-700">Cancelar</button>
+          <button type="button" onclick="confirmImportSharedLog()" class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-xs font-bold text-white">Salvar no meu histórico</button>
+        </div>
+      `);
+    }
+
+    function confirmImportSharedLog() {
+      const decoded = _pendingSharedLog;
+      _pendingSharedLog = null;
+      if (!decoded || !Array.isArray(decoded.exercises) || !decoded.exercises.length) return;
+      if ((state.history || []).some(h => h.externalLogId && h.externalLogId === decoded.id)) {
+        closeModal();
+        showToast('Este treino já havia sido importado.', 'info');
+        return;
+      }
+      // Migrate informed weights to receiver's own weights
+      if (!state.weights || typeof state.weights !== 'object') state.weights = {};
+      for (const ex of decoded.exercises) {
+        if (ex.weight > 0) {
+          state.weights[ex.exerciseId] = String(ex.weight);
+        }
+      }
+      const mySig = computeProgramSignature(state.program);
+      const matchesSameProgram = Boolean(decoded.programSig && mySig && decoded.programSig === mySig);
+
+      state.history.unshift({
+        id: 'log_' + Date.now(),
+        externalLogId: decoded.id,
+        fromPartnerWorkout: true,
+        date: decoded.date || new Date().toISOString(),
+        code: decoded.code,
+        title: decoded.title,
+        locationName: '',
+        durationMin: decoded.durationMin || null,
+        programId: state.program ? state.program.id : null,
+        logMode: 'duo_import',
+        totalVolume: decoded.totalVolume || 0,
+        setsCompleted: decoded.setsCompleted || 0,
+        exercises: decoded.exercises
+      });
+
+      if (matchesSameProgram && state.program && Array.isArray(state.program.workouts)) {
+        if (!Array.isArray(state.program.completedInCycle)) state.program.completedInCycle = [];
+        if (!state.program.completedInCycle.includes(decoded.code)) {
+          state.program.completedInCycle.push(decoded.code);
+        }
+        const doneSet = new Set(state.program.completedInCycle);
+        const nextW = state.program.workouts.find(w => !doneSet.has(w.code));
+        if (nextW) {
+          state.selectedWorkoutCode = nextW.code;
+        } else {
+          state.program.completedInCycle = [];
+          state.selectedWorkoutCode = state.program.workouts[0].code;
+        }
+      }
+
+      saveState();
+      closeModal();
+      showToast(matchesSameProgram ? 'Treino salvo, cargas migradas e fila avançada!' : 'Treino salvo no histórico e ciclo (sua ficha intacta)!', 'success');
+      switchTab('evolucao');
+    }
+
     function openImportProgramModal() {
       showModal(`
         <div class="flex items-start justify-between gap-2 mb-3">
           <div>
-            <h3 class="text-base font-extrabold text-slate-900">Importar ficha</h3>
-            <p class="text-[11px] text-slate-500 mt-0.5">Cole o código <strong>GYM4ME:...</strong> ou o link recebido.</p>
+            <h3 class="text-base font-extrabold text-slate-900">Importar ficha ou treino</h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">Cole um código <strong>GYM4ME:...</strong> (ficha), <strong>GYM4ME-LOG:...</strong> (treino em dupla) ou link.</p>
           </div>
           <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"><i data-lucide="x" class="w-4 h-4"></i></button>
         </div>
         <form onsubmit="handleImportProgramSubmit(event)" class="space-y-3">
-          <textarea name="rawCode" rows="4" placeholder="GYM4ME:..." class="w-full p-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-[11px] font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500"></textarea>
+          <textarea name="rawCode" rows="4" placeholder="GYM4ME:... ou GYM4ME-LOG:..." class="w-full p-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-[11px] font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500"></textarea>
           <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 text-[11px] text-emerald-900 leading-relaxed">
-            Suas cargas, histórico de treinos, evolução, nome, fixados e chave Gemini ficam <strong>100% preservados</strong>.
+            Suas preferências, histórico anterior e chave Gemini ficam <strong>100% preservados</strong>.
           </div>
-          <button type="submit" class="w-full py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold transition">Visualizar ficha</button>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold transition">Visualizar antes de importar</button>
         </form>
       `);
     }
 
     function handleImportProgramSubmit(e) {
       e.preventDefault();
-      const raw = new FormData(e.target).get('rawCode') || '';
+      const raw = String(new FormData(e.target).get('rawCode') || '').trim();
       try {
-        const decoded = decodeSharedProgram(raw);
-        previewSharedProgram(decoded);
+        if (raw.startsWith('GYM4ME-LOG:') || /[#&?]log=/i.test(raw)) {
+          const decodedLog = decodeSharedLog(raw);
+          previewSharedLog(decodedLog);
+        } else {
+          const decoded = decodeSharedProgram(raw);
+          previewSharedProgram(decoded);
+        }
       } catch (err) {
         showToast((err && err.message) || 'Não foi possível ler o código.', 'warning');
       }
@@ -8178,6 +8961,16 @@ Contexto do treino e do programa: ${contextSummary}`;
     function checkIncomingSharedProgramLink() {
       try {
         const href = window.location.href || '';
+        const logMatch = href.match(/[#&?]log=([^&]+)/i);
+        if (logMatch) {
+          const rawLog = decodeURIComponent(logMatch[1]);
+          if (window.history && window.history.replaceState) {
+            window.history.replaceState({}, '', window.location.pathname);
+          }
+          const decodedLog = decodeSharedLog(rawLog);
+          setTimeout(() => previewSharedLog(decodedLog), 250);
+          return;
+        }
         const m = href.match(/[#&?]share=([^&]+)/i);
         if (!m) return;
         const rawCode = decodeURIComponent(m[1]);
@@ -8187,7 +8980,7 @@ Contexto do treino e do programa: ${contextSummary}`;
         const decoded = decodeSharedProgram(rawCode);
         setTimeout(() => previewSharedProgram(decoded), 250);
       } catch (err) {
-        showToast('Não foi possível abrir o link de ficha compartilhada.', 'warning');
+        showToast('Não foi possível abrir o link compartilhado.', 'warning');
       }
     }
 
