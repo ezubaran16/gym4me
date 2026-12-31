@@ -4901,7 +4901,8 @@ Contexto do treino e do programa: ${contextSummary}`;
     function getMesocycleInfo() {
       const workoutCount = (state.program && Array.isArray(state.program.workouts) && state.program.workouts.length) ? state.program.workouts.length : 1;
       const targetWorkouts = workoutCount * MESOCYCLE_PASSES;
-      const completedWorkouts = (state.history || []).filter(h => !state.program?.id || h.programId === state.program.id).length;
+      const carryOver = Number(state.program?.cycleCarryOverWorkouts) || 0;
+      const completedWorkouts = carryOver + (state.history || []).filter(h => !state.program?.id || h.programId === state.program.id).length;
       const remaining = Math.max(0, targetWorkouts - completedWorkouts);
       const pct = Math.min(100, Math.round((completedWorkouts / targetWorkouts) * 100));
       const needsReview = completedWorkouts >= targetWorkouts;
@@ -5955,6 +5956,7 @@ Contexto do treino e do programa: ${contextSummary}`;
         keepIds: decisions.keepIds,
         rotatePriorityIds: decisions.rotatePriorityIds
       });
+      state.program.cycleCarryOverWorkouts = 0;
       const cycleReport = buildCycleTransitionReport(prevProgram, state.program, decisions, nextCycle);
       state.lastCycleReport = cycleReport;
       state.activeWorkoutChecks = {};
@@ -6019,10 +6021,12 @@ Contexto do treino e do programa: ${contextSummary}`;
         state.cycleHistoryIds = nextHistory;
         state.lastCycleExerciseIds = currentIds;
         state.program = generateProgram(profile, excludedIds, recentIds, nextCycle, keepRotateOpts);
+        state.program.cycleCarryOverWorkouts = 0;
         cycleReport = buildCycleTransitionReport(prevProgram, state.program, decisions, nextCycle);
         state.lastCycleReport = cycleReport;
       } else {
         state.program = generateProgram(profile, excludedIds, [], nextCycle, keepRotateOpts);
+        state.program.cycleCarryOverWorkouts = prevMeso.completedWorkouts || 0;
         state.lastCycleReport = null;
       }
       state.activeWorkoutChecks = {};
