@@ -965,9 +965,9 @@
         const bRot = rotatePrioritySet.has(b.id) ? 1 : 0;
         if (aRot !== bRot) return aRot - bRot;
 
-        // 0b. Selective retention on cycle > 1: pinned, tolerated (non-plateau), or progressing/stable base lifts stay
-        const aKeep = (cycleNumber > 1 && keepSet.has(a.id)) ? 0 : 1;
-        const bKeep = (cycleNumber > 1 && keepSet.has(b.id)) ? 0 : 1;
+        // 0b. Selective retention (also honored when switching splits): pinned, tolerated (non-plateau), or progressing/stable base lifts stay
+        const aKeep = keepSet.has(a.id) ? 0 : 1;
+        const bKeep = keepSet.has(b.id) ? 0 : 1;
         if (aKeep !== bKeep) return aKeep - bKeep;
 
         // 1. Prefer exercises NOT used in the previous cycle (only for non-kept items)
@@ -3674,7 +3674,7 @@ Responda APENAS um JSON válido neste formato exato:
           <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
             <div class="flex items-start justify-between gap-3">
               <div>
-                <span class="text-[10px] font-bold uppercase tracking-wider text-brand-700">Programa Atual</span>
+                <span class="text-[10px] font-bold uppercase tracking-wider text-brand-700">Programa Atual · Ciclo ${state.program.cycleNumber || 1}</span>
                 <h2 class="text-base font-extrabold text-slate-900 mt-0.5">${state.program.splitName}</h2>
                 <p class="text-xs text-slate-500 mt-0.5">${p.days} dias/sem · ${p.level} · Foco em ${p.goal}</p>
               </div>
@@ -5096,7 +5096,7 @@ Contexto do treino e do programa: ${contextSummary}`;
         }">
           <div class="flex items-start justify-between gap-2">
             <div>
-              <div class="text-[10px] font-bold uppercase tracking-wider ${meso.needsReview ? 'text-amber-700' : 'text-brand-700'}">Ciclo atual (Mesociclo)</div>
+              <div class="text-[10px] font-bold uppercase tracking-wider ${meso.needsReview ? 'text-amber-700' : 'text-brand-700'}">Ciclo ${state.program?.cycleNumber || 1} (Mesociclo)</div>
               <h3 class="text-sm font-extrabold text-slate-900 mt-0.5">${meso.completedWorkouts} de ${meso.targetWorkouts} treinos</h3>
               <p class="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
                 ${meso.needsReview
@@ -6009,19 +6009,20 @@ Contexto do treino e do programa: ${contextSummary}`;
       let cycleReport = null;
 
       state.profile = profile;
+      const exHistMap = getExerciseHistoryMap();
+      const decisions = analyzeCycleDecisions(prevProgram, exHistMap, profile, state.exerciseFeedback, state.pinnedExercises);
+      const keepRotateOpts = {
+        keepIds: decisions.keepIds,
+        rotatePriorityIds: decisions.rotatePriorityIds
+      };
       if (isRealCycleTransition) {
-        const exHistMap = getExerciseHistoryMap();
-        const decisions = analyzeCycleDecisions(prevProgram, exHistMap, profile, state.exerciseFeedback, state.pinnedExercises);
         state.cycleHistoryIds = nextHistory;
         state.lastCycleExerciseIds = currentIds;
-        state.program = generateProgram(profile, excludedIds, recentIds, nextCycle, {
-          keepIds: decisions.keepIds,
-          rotatePriorityIds: decisions.rotatePriorityIds
-        });
+        state.program = generateProgram(profile, excludedIds, recentIds, nextCycle, keepRotateOpts);
         cycleReport = buildCycleTransitionReport(prevProgram, state.program, decisions, nextCycle);
         state.lastCycleReport = cycleReport;
       } else {
-        state.program = generateProgram(profile, excludedIds, [], nextCycle);
+        state.program = generateProgram(profile, excludedIds, [], nextCycle, keepRotateOpts);
         state.lastCycleReport = null;
       }
       state.activeWorkoutChecks = {};
