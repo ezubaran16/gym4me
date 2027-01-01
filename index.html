@@ -3846,7 +3846,13 @@ Responda APENAS um JSON válido neste formato exato:
 
     function renderCoachProposalCard(prop) {
       if (!prop) return '';
-      const diffBadge = prop.allWorkoutsMap
+      const diffBadge = prop.isUpdateProfile
+        ? `<span class="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-bold">Novo programa</span>`
+        : prop.isPinExercise
+        ? `<span class="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">${prop.pinAction === 'unpin' ? 'Desafixar' : 'Fixar'}</span>`
+        : prop.isAdjustSets
+        ? `<span class="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">${prop.setsDelta > 0 ? '+' : ''}${prop.setsDelta} série</span>`
+        : prop.allWorkoutsMap
         ? `<span class="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">${(prop.changes || []).length} trocas</span>`
         : prop.newMin !== prop.origMin
         ? `<span class="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">~${prop.origMin} → ~${prop.newMin} min</span>`
@@ -3887,7 +3893,19 @@ Responda APENAS um JSON válido neste formato exato:
             </button>
           ` : ''}
           <div class="flex flex-wrap gap-1.5 pt-0.5">
-            ${prop.isSwitchWorkout
+            ${prop.isUpdateProfile
+              ? `<button onclick="applyCoachProposal('program')" class="flex-1 min-w-[160px] py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold">
+                  Atualizar perfil e gerar ficha
+                </button>`
+              : prop.isPinExercise
+              ? `<button onclick="applyCoachProposal('program')" class="flex-1 min-w-[160px] py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-[11px] font-extrabold">
+                  ${prop.pinAction === 'unpin' ? 'Desafixar exercício' : 'Fixar exercício'}
+                </button>`
+              : prop.isAdjustSets
+              ? `<button onclick="applyCoachProposal('program')" class="flex-1 min-w-[160px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold">
+                  Aplicar ajuste no Treino ${escapeHtml(prop.workoutCode)}
+                </button>`
+              : prop.isSwitchWorkout
               ? `<button onclick="applyCoachProposal('today')" class="flex-1 min-w-[140px] py-2 px-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold">
                   Fazer Treino ${escapeHtml(prop.targetWorkoutCode)} hoje
                 </button>`
@@ -4041,6 +4059,48 @@ Responda APENAS um JSON válido neste formato exato:
     function applyCoachProposal(scope) {
       const prop = state.pendingCoachProposal;
       if (!prop) return;
+
+      if (prop.isUpdateProfile && prop.nextProfile) {
+        state.pendingCoachProposal = null;
+        applyProfileObject(prop.nextProfile, { navigateToPrograma: true, closeAnyModal: false });
+        scrollChatBottom();
+        return;
+      }
+
+      if (prop.isPinExercise && prop.pinExerciseId) {
+        if (!Array.isArray(state.pinnedExercises)) state.pinnedExercises = [];
+        const exName = EX_MAP[prop.pinExerciseId]?.name || prop.pinExerciseId;
+        if (prop.pinAction === 'unpin') {
+          state.pinnedExercises = state.pinnedExercises.filter(id => id !== prop.pinExerciseId);
+          state.chat.push({ role: 'coach', text: `Desafixei ${exName}. Ele volta a poder rodar nos próximos ciclos.` });
+          showToast(`${exName} desafixado!`, 'info');
+        } else {
+          if (!state.pinnedExercises.includes(prop.pinExerciseId)) state.pinnedExercises.push(prop.pinExerciseId);
+          state.chat.push({ role: 'coach', text: `Fixei ${exName}! Ele vai continuar na sua ficha nos próximos ciclos e trocas de divisão.` });
+          showToast(`${exName} fixado!`, 'success');
+        }
+        state.pendingCoachProposal = null;
+        saveState();
+        render();
+        scrollChatBottom();
+        return;
+      }
+
+      if (prop.isAdjustSets && prop.workoutCode && Array.isArray(prop.nextItems)) {
+        const w = state.program.workouts.find(x => x.code === prop.workoutCode);
+        if (!w) return;
+        w.items = prop.nextItems.map(it => ({ ...it }));
+        if (state.sessionOverrides && state.sessionOverrides[prop.workoutCode]) {
+          delete state.sessionOverrides[prop.workoutCode];
+        }
+        state.chat.push({ role: 'coach', text: `Pronto! Apliquei o ajuste de séries (${prop.summary}) no Treino ${prop.workoutCode}.` });
+        showToast(`Séries ajustadas no Treino ${prop.workoutCode}!`, 'success');
+        state.pendingCoachProposal = null;
+        saveState();
+        render();
+        scrollChatBottom();
+        return;
+      }
 
       // Multi-workout program-wide proposal (e.g. replace_lumbar across all workouts)
       if (prop.allWorkoutsMap && scope === 'program') {
@@ -4741,11 +4801,16 @@ Responda APENAS um JSON válido neste formato exato:
       const systemPrompt = `Você é o Coach IA do Gym4Me. Você analisa biomecânica e o diálogo real com o usuário para tomar decisões inteligentes e acionar o motor determinístico do app.
 Responda APENAS um objeto JSON válido com este formato:
 {
-  "action": "compress_time" | "pause_exercises" | "switch_workout" | "swap_exercise" | "replace_lumbar" | "remember_preference" | "forget_preference" | "chat",
+  "action": "compress_time" | "pause_exercises" | "switch_workout" | "swap_exercise" | "replace_lumbar" | "update_profile" | "adjust_sets" | "pin_exercise" | "remember_preference" | "forget_preference" | "chat",
   "preference": string ou null,
   "scope": "today" | "program",
   "target_minutes": number ou null,
   "target_workout_code": string ou null,
+  "target_muscle": string ou null,
+  "sets_delta": number ou null,
+  "pin_exercise_id": string ou null,
+  "pin_action": "pin" | "unpin" | null,
+  "profile_updates": { "days": 2|3|4|5|6, "level": "Iniciante"|"Intermediário"|"Avançado", "goal": "Hipertrofia"|"Força"|"Resistência"|"Saúde Articular", "splitType": "auto"|"AB"|"AB_UL"|"ABC"|"ABCD", "volumeMode": "padrao"|"enxuto", "emphasis": "equilibrado"|"inferior"|"superior" } ou null,
   "pause_exercise_ids": string[] ou null,
   "add_exercise_ids": string[] ou null,
   "swap_from_name": string ou null,
@@ -4766,6 +4831,10 @@ Regras obrigatórias de diálogo:
 - Para pouco tempo (30 min, 40 min), use action="compress_time" com target_minutes.
 - Para excluir/trocar exercícios com aviso lombar, use action="replace_lumbar".
 - Para máquina ocupada ou quebrada, use action="swap_exercise".
+- Para mudar frequência (days), nível (level), objetivo (goal), divisão (splitType), volume (volumeMode) ou ênfase (emphasis) — ex.: "quero treinar 5 dias por semana, estou voltando após 5 anos parado", "treinos mais curtos / enxutos", "focar em superiores" — USE action="update_profile" com profile_updates preenchido (ex.: 5 dias e parado há anos -> days:5, level:"Iniciante", volumeMode:"enxuto").
+- Para aumentar ou diminuir séries de um músculo/treino (ex.: "+1 série de Peitoral no Treino A", "tira 1 série de Bíceps"), USE action="adjust_sets" com target_workout_code, target_muscle (nome exato: Peitoral, Costas, Ombros, Bíceps, Tríceps, Quadríceps, Posteriores, Glúteos, Adutores, Panturrilhas, Core) e sets_delta (-2 a +2).
+- Para fixar ou desafixar um exercício para os próximos ciclos, USE action="pin_exercise" com pin_exercise_id (ou swap_from_name) e pin_action ("pin" ou "unpin").
+- NUNCA use action="remember_preference" para frequência, nível, objetivo, divisão, volume ou ênfase; use remember_preference APENAS para contexto qualitativo duradouro (ex.: "evito impacto no joelho esquerdo", "prefiro treinar até 45 min").
 - Nunca prometa segurança clínica garantida.
 Contexto do treino e do programa: ${contextSummary}`;
 
@@ -4805,6 +4874,123 @@ Contexto do treino e do programa: ${contextSummary}`;
         }
       }
       throw new Error(lastErr || 'falha desconhecida');
+    }
+
+    function _isProgramConfigPreference(pref) {
+      const p = String(pref || '').toLowerCase();
+      return /\b([2-6]\s*(x|dias?)|iniciante|intermedi[aá]rio|avan[cç]ado|hipertrofia|for[cç]a|resist[eê]ncia|sa[uú]de\s+articular|full\s*body|upper\s*\/?\s*lower|push\s*\/?\s*pull|abc|abcd|enxuto|padr[aã]o|volume\s+alto|volume\s+baixo|[eê]nfase|destreinado|anos?\s+(parado|sem\s+treinar))\b/i.test(p);
+    }
+
+    function buildCoachExtendedProposal(intent, baseWorkout) {
+      const curProf = (state.program && state.program.profile) || state.profile || {};
+      if (intent.action === 'update_profile' && intent.profile_updates && typeof intent.profile_updates === 'object') {
+        const u = intent.profile_updates;
+        const validLevels = ['Iniciante', 'Intermediário', 'Avançado'];
+        const validGoals = ['Hipertrofia', 'Força', 'Resistência', 'Saúde Articular'];
+        const validSplits = ['auto', 'AB', 'AB_UL', 'ABC', 'ABCD'];
+        const validVol = ['padrao', 'enxuto'];
+        const validEmp = ['equilibrado', 'inferior', 'superior'];
+
+        const nextProfile = {
+          days: [2, 3, 4, 5, 6].includes(Number(u.days)) ? Number(u.days) : (Number(curProf.days) || 4),
+          level: validLevels.includes(u.level) ? u.level : (curProf.level || 'Intermediário'),
+          goal: validGoals.includes(u.goal) ? u.goal : (curProf.goal || 'Hipertrofia'),
+          splitType: validSplits.includes(u.splitType) ? u.splitType : (curProf.splitType || 'auto'),
+          volumeMode: validVol.includes(u.volumeMode) ? u.volumeMode : (curProf.volumeMode || 'padrao'),
+          emphasis: validEmp.includes(u.emphasis) ? u.emphasis : (curProf.emphasis || 'equilibrado'),
+          gender: curProf.gender || 'homem',
+          lumbarCare: typeof u.lumbarCare === 'boolean' ? u.lumbarCare : !!curProf.lumbarCare,
+          userName: state.userName || curProf.userName || ''
+        };
+
+        const splitLabels = { auto: 'Automática', AB: 'Full Body A/B', AB_UL: 'Superior/Inferior A/B', ABC: 'Push/Pull/Legs', ABCD: 'A/B/C/D' };
+        const changes = [];
+        if (nextProfile.days !== Number(curProf.days)) changes.push({ label: 'Frequência', detail: `${curProf.days || 4}x → ${nextProfile.days}x/sem` });
+        if (nextProfile.level !== curProf.level) changes.push({ label: 'Nível', detail: `${curProf.level || 'Intermediário'} → ${nextProfile.level}` });
+        if (nextProfile.goal !== curProf.goal) changes.push({ label: 'Objetivo', detail: `${curProf.goal || 'Hipertrofia'} → ${nextProfile.goal}` });
+        if (nextProfile.splitType !== curProf.splitType) changes.push({ label: 'Divisão', detail: `${splitLabels[curProf.splitType] || curProf.splitType} → ${splitLabels[nextProfile.splitType] || nextProfile.splitType}` });
+        if (nextProfile.volumeMode !== curProf.volumeMode) changes.push({ label: 'Volume', detail: `${curProf.volumeMode === 'enxuto' ? 'Enxuto' : 'Padrão'} → ${nextProfile.volumeMode === 'enxuto' ? 'Enxuto' : 'Padrão'}` });
+        if (nextProfile.emphasis !== curProf.emphasis) changes.push({ label: 'Ênfase', detail: `${curProf.emphasis || 'equilibrado'} → ${nextProfile.emphasis}` });
+        if (!changes.length) return null;
+
+        return {
+          isUpdateProfile: true,
+          nextProfile,
+          workoutCode: baseWorkout ? baseWorkout.code : 'A',
+          summary: `Atualizar para ${nextProfile.days}x/sem · ${nextProfile.level} · ${nextProfile.goal}`,
+          rationale: intent.reason || 'Histórico, cargas, exercícios fixados e contagem do ciclo atual serão preservados.',
+          changes,
+          warnings: [],
+          origMin: 0,
+          newMin: 0
+        };
+      }
+
+      if (intent.action === 'pin_exercise') {
+        const rawId = String(intent.pin_exercise_id || '').trim();
+        const rawName = String(intent.swap_from_name || '').toLowerCase();
+        let exId = EX_MAP[rawId] ? rawId : '';
+        if (!exId && rawName) {
+          const found = Object.values(EX_MAP).find(e => e.name.toLowerCase().includes(rawName) || rawName.includes(e.name.toLowerCase()));
+          if (found) exId = found.id;
+        }
+        if (!exId) return null;
+        const pinAction = intent.pin_action === 'unpin' ? 'unpin' : 'pin';
+        const exName = EX_MAP[exId].name;
+        return {
+          isPinExercise: true,
+          pinExerciseId: exId,
+          pinAction,
+          workoutCode: baseWorkout ? baseWorkout.code : 'A',
+          summary: `${pinAction === 'unpin' ? 'Desafixar' : 'Fixar'} ${exName}`,
+          rationale: pinAction === 'unpin'
+            ? 'Este exercício voltará a participar da rotação automática nos próximos ciclos.'
+            : 'Este exercício será mantido automaticamente nos próximos ciclos e trocas de divisão.',
+          changes: [{ label: exName, detail: pinAction === 'unpin' ? 'Remover dos fixados' : 'Manter nos próximos ciclos' }],
+          warnings: [],
+          origMin: 0,
+          newMin: 0
+        };
+      }
+
+      if (intent.action === 'adjust_sets') {
+        const code = String(intent.target_workout_code || (baseWorkout && baseWorkout.code) || 'A').toUpperCase();
+        const w = (state.program && state.program.workouts || []).find(x => x.code === code);
+        if (!w) return null;
+        const delta = Math.max(-2, Math.min(2, Number(intent.sets_delta) || 0));
+        if (!delta) return null;
+        const targetMuscle = String(intent.target_muscle || '').trim().toLowerCase();
+        const nextItems = w.items.map(it => ({ ...it }));
+        const changes = [];
+        for (const it of nextItems) {
+          const ex = EX_MAP[it.exerciseId];
+          if (!ex) continue;
+          const matches = targetMuscle ? ex.muscle.toLowerCase().includes(targetMuscle) : true;
+          if (!matches) continue;
+          const oldS = Number(it.sets) || 3;
+          const newS = Math.max(1, Math.min(6, oldS + delta));
+          if (newS !== oldS) {
+            it.sets = newS;
+            changes.push({ label: ex.name, detail: `${oldS} → ${newS} séries` });
+          }
+        }
+        if (!changes.length) return null;
+        const origMin = typeof estimateWorkoutMinutes === 'function' ? estimateWorkoutMinutes(w, !!state.bisetMode) : 0;
+        const newMin = typeof estimateWorkoutMinutes === 'function' ? estimateWorkoutMinutes({ ...w, items: nextItems }, !!state.bisetMode) : origMin;
+        return {
+          isAdjustSets: true,
+          workoutCode: w.code,
+          setsDelta: delta,
+          nextItems,
+          summary: `${delta > 0 ? '+' : ''}${delta} série em ${intent.target_muscle || 'todo o treino'}`,
+          rationale: intent.reason || `Ajuste aplicado no Treino ${w.code} (${changes.length} exercício(s)).`,
+          changes,
+          warnings: [],
+          origMin,
+          newMin
+        };
+      }
+      return null;
     }
 
     async function processCoachMessage(text) {
@@ -4854,9 +5040,18 @@ Contexto do treino e do programa: ${contextSummary}`;
       }
       if (!intent) intent = detectLocalCoachIntent(text);
 
+      if (intent.action === 'update_profile' || intent.action === 'adjust_sets' || intent.action === 'pin_exercise') {
+        const extProposal = buildCoachExtendedProposal(intent, baseWorkout);
+        if (extProposal) {
+          state.pendingCoachProposal = extProposal;
+          state.chat.push({ role: 'coach', text: intent.reply || `Preparei uma prévia: ${extProposal.summary}. Revise abaixo para confirmar:` });
+          saveState(); render(); scrollChatBottom(); return;
+        }
+      }
+
       if (intent.action === 'remember_preference' || intent.action === 'forget_preference') {
         const pref = String(intent.preference || '').trim();
-        if (pref) {
+        if (pref && (intent.action === 'forget_preference' || !_isProgramConfigPreference(pref))) {
           state.pendingMemoryProposal = { action: intent.action, preference: pref };
           state.chat.push({ role: 'coach', text: intent.reply || (intent.action === 'forget_preference' ? 'Confirma remover essa preferência da memória?' : 'Quer salvar essa preferência para os próximos treinos?') });
           saveState(); render(); scrollChatBottom(); return;
@@ -6025,7 +6220,11 @@ Contexto do treino e do programa: ${contextSummary}`;
         emphasis: fd.get('emphasis') || 'equilibrado',
         userName: String(fd.get('userName') || '').trim()
       };
-      state.userName = profile.userName;
+      applyProfileObject(profile, { navigateToPrograma: true, closeAnyModal: true });
+    }
+
+    function applyProfileObject(profile, opts = {}) {
+      state.userName = profile.userName || state.userName || '';
       const excludedIds = state.excludedExercises.map(x => x.id);
       const currentIds = (state.program && state.program.workouts)
         ? state.program.workouts.flatMap(w => (w.items || []).map(i => i.exerciseId))
@@ -6076,9 +6275,9 @@ Contexto do treino e do programa: ${contextSummary}`;
       _ttsWarnedOnce = false;
       _ttsConfirmedOnce = false;
       saveState();
-      closeModal();
+      if (opts.closeAnyModal !== false) closeModal();
       showToast(isRealCycleTransition ? `Ciclo ${nextCycle} — ${state.program.splitName} criado!` : `Programa atualizado — ${state.program.splitName}!`, 'success');
-      switchTab('programa');
+      if (opts.navigateToPrograma !== false) switchTab('programa');
       if (isRealCycleTransition && cycleReport && state.apiKey && state.apiKey.trim()) {
         enhanceCycleReportWithAI(cycleReport);
       }
