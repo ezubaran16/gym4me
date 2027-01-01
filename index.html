@@ -9343,10 +9343,12 @@ Contexto do treino e do programa: ${contextSummary}`;
 
     function openSharePartnerLogModal(payload) {
       const code = encodeSharedLog(payload);
-      const baseUrl = window.location.origin + window.location.pathname;
+      const baseUrl = (window.location && window.location.origin && window.location.origin !== 'null')
+        ? (window.location.origin + window.location.pathname)
+        : 'https://ezubaran16.github.io/gym4me/';
       const link = baseUrl + '#log=' + encodeURIComponent(code);
       const pName = escapeHtml(payload.partnerName || getPartnerDisplayName());
-      const waText = encodeURIComponent(`Aqui está seu registro do ${payload.title} no Gym4Me! Abra o link ou cole o código em Programa → Importar ficha / treino:\n\n${code}`);
+      const waText = encodeURIComponent(`Aqui está seu registro do ${payload.title} no Gym4Me! Toque no link abaixo para importar:\n\n${link}`);
       window._lastShareLogCode = code;
       window._lastShareLogLink = link;
       showModal(`
