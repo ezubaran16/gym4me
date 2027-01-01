@@ -7227,6 +7227,8 @@ Contexto do treino e do programa: ${contextSummary}`;
       if (!state.partnerChecks || typeof state.partnerChecks !== 'object') state.partnerChecks = {};
       if (!state.partnerProfiles || typeof state.partnerProfiles !== 'object') state.partnerProfiles = {};
       if (typeof state.partnerName !== 'string') state.partnerName = '';
+      if (!['none', 'default', 'custom'].includes(state.duoRestMode)) state.duoRestMode = 'default';
+      if (!Number.isFinite(Number(state.duoCustomRestSec)) || Number(state.duoCustomRestSec) < 10) state.duoCustomRestSec = 60;
     }
 
     function saveCurrentPartnerProfile() {
@@ -7251,6 +7253,8 @@ Contexto do treino e do programa: ${contextSummary}`;
         partnerSkippedUids: { ...(_focus.partnerSkippedUids || {}) },
         undoStack: (_focus.undoStack || []).slice(-30),
         finishedActors: { ...(_focus.finishedActors || { me: false, partner: false }) },
+        duoRestMode: state.duoRestMode || 'default',
+        duoCustomRestSec: Number(state.duoCustomRestSec) || 60,
         updatedAt: Date.now()
       };
       saveState();
@@ -7289,6 +7293,8 @@ Contexto do treino e do programa: ${contextSummary}`;
       _focus.partnerSkippedUids = { ...(s.partnerSkippedUids || {}) };
       _focus.undoStack = Array.isArray(s.undoStack) ? s.undoStack.slice(-30) : [];
       _focus.finishedActors = { me: !!s.finishedActors?.me, partner: !!s.finishedActors?.partner };
+      if (['none', 'default', 'custom'].includes(s.duoRestMode)) state.duoRestMode = s.duoRestMode;
+      if (Number.isFinite(Number(s.duoCustomRestSec)) && Number(s.duoCustomRestSec) >= 10) state.duoCustomRestSec = Number(s.duoCustomRestSec);
       return true;
     }
 
@@ -7512,6 +7518,102 @@ Contexto do treino e do programa: ${contextSummary}`;
       renderFocusMode();
     }
 
+    function getDuoQuickExercises() {
+      const seen = new Set();
+      const list = [];
+      for (const s of _focus.queue) {
+        if (seen.has(s.uid)) continue;
+        seen.add(s.uid);
+        list.push(s);
+      }
+      return list;
+    }
+
+    function findNextQuickExerciseIdx(list) {
+      for (let i = 0; i < list.length; i++) {
+        const it = list[i];
+        const meArr = state.activeWorkoutChecks[it.uid] || [];
+        const pArr = state.partnerChecks[it.uid] || [];
+        const meDone = meArr.filter(Boolean).length >= it.totalSets;
+        const pSkipped = !!(_focus.partnerSkippedUids && _focus.partnerSkippedUids[it.uid]);
+        const pDone = pSkipped || pArr.filter(Boolean).length >= it.totalSets;
+        if (!meDone && !pDone) return i;
+      }
+      return -1;
+    }
+
+    function completeDuoQuickExercise(uid, totalSets) {
+      const meChk = document.getElementById('duo-quick-inc-me');
+      const pChk = document.getElementById('duo-quick-inc-partner');
+      const incMe = meChk ? !!meChk.checked : true;
+      const incP = pChk ? !!pChk.checked : true;
+      if (!incMe && !incP) {
+        showToast('Marque pelo menos uma pessoa para concluir o exercício.', 'warning');
+        return;
+      }
+      const n = Math.max(1, Number(totalSets) || 1);
+      if (incMe) state.activeWorkoutChecks[uid] = Array(n).fill(true);
+      if (incP) {
+        state.partnerChecks[uid] = Array(n).fill(true);
+        if (_focus.partnerSkippedUids && _focus.partnerSkippedUids[uid]) delete _focus.partnerSkippedUids[uid];
+      } else {
+        if (!_focus.partnerSkippedUids) _focus.partnerSkippedUids = {};
+        _focus.partnerSkippedUids[uid] = true;
+      }
+      if (!Array.isArray(_focus.undoStack)) _focus.undoStack = [];
+      _focus.undoStack.push({ type: 'quick_ex', uid, incMe, incP });
+      refreshFocusProgress();
+      saveState();
+      const list = getDuoQuickExercises();
+      const nextIdx = findNextQuickExerciseIdx(list);
+      if (nextIdx === -1) {
+        stopDuoTicker();
+        pauseActiveWorkoutClock(false);
+        _focus.phase = 'done';
+        playTimerDoneAlert();
+        speakFocusText('Treino em dupla concluído! Parabéns!');
+      } else {
+        _focus.phase = 'set';
+      }
+      persistDuoSession();
+      renderFocusMode();
+    }
+
+    function undoDuoQuickExercise() {
+      if (!Array.isArray(_focus.undoStack) || !_focus.undoStack.length) return;
+      const last = _focus.undoStack.pop();
+      if (last && last.type === 'quick_ex' && last.uid) {
+        if (last.incMe) delete state.activeWorkoutChecks[last.uid];
+        if (last.incP) delete state.partnerChecks[last.uid];
+        if (_focus.partnerSkippedUids && _focus.partnerSkippedUids[last.uid]) delete _focus.partnerSkippedUids[last.uid];
+        _focus.phase = 'set';
+        refreshFocusProgress();
+        saveState();
+        persistDuoSession();
+        renderFocusMode();
+      }
+    }
+
+    function adjustDuoQuickWeight(actor, exId, delta) {
+      const ex = EX_MAP[exId];
+      if (!ex) return;
+      const curRaw = getActorLoadValue(actor, exId);
+      const cur = curRaw === '' ? 0 : Number(curRaw);
+      const next = Math.max(0, Math.round((cur + delta) * 2) / 2);
+      setActorWeight(actor, exId, next === 0 ? '' : String(next));
+      renderFocusMode();
+    }
+
+    function _toggleDuoCustomRestRow(mode) {
+      const row = document.getElementById('duo-custom-rest-row');
+      if (row) row.classList.toggle('hidden', mode !== 'custom');
+    }
+
+    function _setDuoCustomRestInput(sec) {
+      const inp = document.querySelector('input[name="duoCustomRestSec"]');
+      if (inp) inp.value = String(sec);
+    }
+
     function skipPartnerExerciseCurrent() {
       if (!_focus.open || !_focus.duo || _focus.activeActor !== 'partner') return;
       const cur = _focus.queue[_focus.pendingIndex];
@@ -7586,8 +7688,35 @@ Contexto do treino e do programa: ${contextSummary}`;
         <form onsubmit="submitDuoSetup(event, ${fromInsideFocus ? 'true' : 'false'})" class="space-y-3">
           ${savedHtml}
           <input type="text" name="partnerName" value="${escapeHtml(curName)}" placeholder="Nome da nova dupla (ex.: Ana)" maxlength="24" required class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
-          <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-2.5 text-[11px] text-indigo-900 leading-relaxed">
-            Seu descanso continua rodando em segundo plano enquanto a dupla faz a série. Ao voltar, retoma o tempo restante com opção de pular.
+          <div>
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Controlar tempo de descanso?</div>
+            <div class="space-y-1.5 text-xs">
+              <label class="flex items-start gap-2.5 p-2.5 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer">
+                <input type="radio" name="duoRestMode" value="none" ${state.duoRestMode === 'none' ? 'checked' : ''} onchange="_toggleDuoCustomRestRow('none')" class="mt-0.5 text-indigo-600 focus:ring-indigo-500" />
+                <div>
+                  <div class="font-bold text-slate-900">Não — registro rápido por exercício</div>
+                  <div class="text-[10px] text-slate-500">As duas cargas na mesma tela. 1 toque conclui o exercício e vai para o próximo.</div>
+                </div>
+              </label>
+              <label class="flex items-start gap-2.5 p-2.5 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer">
+                <input type="radio" name="duoRestMode" value="default" ${state.duoRestMode === 'default' ? 'checked' : ''} onchange="_toggleDuoCustomRestRow('default')" class="mt-0.5 text-indigo-600 focus:ring-indigo-500" />
+                <div>
+                  <div class="font-bold text-slate-900">Sim — descanso padrão de cada exercício</div>
+                  <div class="text-[10px] text-slate-500">Alterna verde ↔ roxo automaticamente com dois relógios em segundo plano.</div>
+                </div>
+              </label>
+              <label class="flex items-start gap-2.5 p-2.5 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer">
+                <input type="radio" name="duoRestMode" value="custom" ${state.duoRestMode === 'custom' ? 'checked' : ''} onchange="_toggleDuoCustomRestRow('custom')" class="mt-0.5 text-indigo-600 focus:ring-indigo-500" />
+                <div class="flex-1">
+                  <div class="font-bold text-slate-900">Sim — definir outro tempo fixo</div>
+                  <div class="text-[10px] text-slate-500">Ideal para descanso mais curto no revezamento da máquina.</div>
+                </div>
+              </label>
+            </div>
+            <div id="duo-custom-rest-row" class="mt-2 ${state.duoRestMode === 'custom' ? '' : 'hidden'} flex items-center gap-1.5">
+              ${[30, 45, 60, 90].map(sec => `<button type="button" onclick="_setDuoCustomRestInput(${sec})" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-indigo-100 text-[11px] font-bold text-slate-700">${sec}s</button>`).join('')}
+              <input type="number" name="duoCustomRestSec" min="10" max="300" step="5" value="${Number(state.duoCustomRestSec) || 60}" class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-center text-slate-900" />
+            </div>
           </div>
           <button type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold transition">${fromInsideFocus ? 'Ativar modo em dupla agora' : 'Iniciar treino em dupla'}</button>
         </form>
@@ -7597,8 +7726,13 @@ Contexto do treino e do programa: ${contextSummary}`;
     function submitDuoSetup(e, fromInsideFocus) {
       e.preventDefault();
       ensureDuoState();
-      const name = _sanitizeText(new FormData(e.target).get('partnerName') || '', 24);
+      const fd = new FormData(e.target);
+      const name = _sanitizeText(fd.get('partnerName') || '', 24);
       if (!name) return;
+      const modeVal = String(fd.get('duoRestMode') || 'default');
+      state.duoRestMode = ['none', 'default', 'custom'].includes(modeVal) ? modeVal : 'default';
+      const cSec = Math.max(10, Math.min(300, Number(fd.get('duoCustomRestSec')) || 60));
+      state.duoCustomRestSec = cSec;
       saveCurrentPartnerProfile();
       const nextKey = _partnerKey(name);
       const changingPerson = _partnerKey(state.partnerName) !== nextKey;
@@ -8126,7 +8260,7 @@ Contexto do treino e do programa: ${contextSummary}`;
       }
       stopFocusRestTimer();
       stopDuoTicker();
-      if (_focus.duo && _focus.phase !== 'done') startDuoTicker();
+      if (_focus.duo && _focus.phase !== 'done' && state.duoRestMode !== 'none') startDuoTicker();
       startFocusClockTicker();
       try {
         if (!_focus.historyPushed && window.history && window.history.pushState) {
@@ -8363,7 +8497,8 @@ Contexto do treino e do programa: ${contextSummary}`;
 
         // Start this actor's independent background rest clock if they still have sets
         if (nextSelfIdx !== -1) {
-          const restSec = Math.max(10, Number(cur.restSec) || 60);
+          const baseRest = (state.duoRestMode === 'custom') ? (Number(state.duoCustomRestSec) || 60) : (Number(cur.restSec) || 60);
+          const restSec = Math.max(10, baseRest);
           _focus.actorIdx[actor] = nextSelfIdx;
           _focus.actorRestTotal[actor] = restSec;
           _focus.actorRestEnd[actor] = Date.now() + restSec * 1000;
@@ -8661,6 +8796,92 @@ Contexto do treino e do programa: ${contextSummary}`;
           <div class="p-4 pb-6 shrink-0">
             <button type="button" onclick="finishFocusWorkout()" class="w-full py-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 text-base font-black tracking-wide shadow-xl transition">
               FINALIZAR E SALVAR TREINO
+            </button>
+          </div>`;
+        if (window.lucide) lucide.createIcons();
+        return;
+      }
+
+      if (_focus.duo && state.duoRestMode === 'none' && _focus.phase !== 'done' && _focus.phase !== 'paused') {
+        const qList = getDuoQuickExercises();
+        const qIdx = findNextQuickExerciseIdx(qList);
+        if (qIdx === -1) {
+          stopDuoTicker();
+          pauseActiveWorkoutClock(false);
+          _focus.phase = 'done';
+          renderFocusMode();
+          return;
+        }
+        const cur = qList[qIdx];
+        const ex = EX_MAP[cur.exId];
+        const unit = ex && ex.isIsometric ? 's' : 'kg';
+        const loadStep = ex && ex.isIsometric ? 5 : 2;
+        const meVal = getActorLoadValue('me', cur.exId);
+        const pVal = getActorLoadValue('partner', cur.exId);
+        const meName = escapeHtml(getActorDisplayName('me'));
+        const pName = escapeHtml(getPartnerDisplayName());
+        const qPct = qList.length ? Math.round((qIdx / qList.length) * 100) : 0;
+        const hasUndo = Array.isArray(_focus.undoStack) && _focus.undoStack.some(u => u && u.type === 'quick_ex');
+        root.className = 'fixed inset-0 z-[95] bg-slate-950 text-white flex flex-col select-none';
+        root.innerHTML = `
+          <div class="px-4 pt-4 pb-3 flex items-center justify-between gap-2 shrink-0">
+            <button type="button" onclick="closeFocusMode()" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1 transition">
+              <i data-lucide="x" class="w-4 h-4"></i>
+              <span>Fechar</span>
+            </button>
+            <div class="text-center leading-tight">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-white/65">Registro rápido · <span id="focus-elapsed-clock" class="tabular-nums">${formatFocusClock(elapsedSec)}</span></div>
+              <div class="text-xs font-extrabold text-white">Exercício ${qIdx + 1} de ${qList.length}</div>
+            </div>
+            ${ex ? `<button type="button" onclick="openShortsOverlay('${ex.id}')" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1"><i data-lucide="play-circle" class="w-4 h-4"></i>Vídeo</button>` : '<div class="w-10"></div>'}
+          </div>
+          <div class="px-4 pb-2 shrink-0">
+            <div class="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
+              <div class="h-full bg-gradient-to-r from-emerald-400 to-indigo-400 rounded-full transition-all duration-300" style="width:${qPct}%"></div>
+            </div>
+          </div>
+          <div class="flex-1 flex flex-col justify-center px-5 gap-4 overflow-y-auto">
+            <div>
+              <span class="px-2.5 py-1 rounded-full bg-white/10 border border-white/15 text-slate-200 text-[10px] font-extrabold uppercase tracking-wider">Sem timer · por exercício</span>
+              <div class="text-xs font-bold uppercase tracking-wider text-slate-400 mt-3">${ex ? escapeHtml(ex.muscle + (ex.sub ? ' · ' + ex.sub : '')) : ''}</div>
+              <h2 class="text-2xl font-black text-white leading-tight mt-1">${ex ? escapeHtml(ex.name) : ''}</h2>
+              <p class="text-sm font-semibold text-slate-300 mt-1">${cur.totalSets} séries · ${escapeHtml(cur.reps)} ${ex && ex.isIsometric ? 'seg' : 'reps'} · ${cur.rir ? (String(cur.rir).toUpperCase().startsWith('RIR') ? escapeHtml(cur.rir) : 'RIR ' + escapeHtml(cur.rir)) : 'RIR 1-2'}</p>
+            </div>
+            <div class="space-y-3">
+              <div class="rounded-2xl bg-emerald-950/35 border border-emerald-400/50 p-3.5">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-xs font-black text-emerald-300 uppercase tracking-wider">${meName} (${unit})</span>
+                  <label class="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-100/90 cursor-pointer">
+                    <input id="duo-quick-inc-me" type="checkbox" checked class="rounded text-emerald-500" />
+                    <span>Fez</span>
+                  </label>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button type="button" onclick="adjustDuoQuickWeight('me', '${ex ? ex.id : ''}', -${loadStep})" class="w-11 h-11 rounded-xl bg-white/10 hover:bg-white/20 text-lg font-black">−</button>
+                  <input type="number" step="0.5" min="0" inputmode="decimal" value="${meVal !== '' ? meVal : ''}" placeholder="0" onchange="setActorWeight('me', '${ex ? ex.id : ''}', this.value)" class="flex-1 min-w-0 h-11 rounded-xl bg-slate-950/80 border border-emerald-400/40 text-center text-xl font-black text-white focus:outline-none focus:border-emerald-400" />
+                  <button type="button" onclick="adjustDuoQuickWeight('me', '${ex ? ex.id : ''}', ${loadStep})" class="w-11 h-11 rounded-xl bg-white/10 hover:bg-white/20 text-lg font-black">+</button>
+                </div>
+              </div>
+              <div class="rounded-2xl bg-indigo-950/40 border border-indigo-400/50 p-3.5">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-xs font-black text-indigo-300 uppercase tracking-wider">${pName} (${unit})</span>
+                  <label class="flex items-center gap-1.5 text-[11px] font-semibold text-indigo-100/90 cursor-pointer">
+                    <input id="duo-quick-inc-partner" type="checkbox" checked class="rounded text-indigo-500" />
+                    <span>Fez</span>
+                  </label>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button type="button" onclick="adjustDuoQuickWeight('partner', '${ex ? ex.id : ''}', -${loadStep})" class="w-11 h-11 rounded-xl bg-white/10 hover:bg-white/20 text-lg font-black">−</button>
+                  <input type="number" step="0.5" min="0" inputmode="decimal" value="${pVal !== '' ? pVal : ''}" placeholder="0" onchange="setActorWeight('partner', '${ex ? ex.id : ''}', this.value)" class="flex-1 min-w-0 h-11 rounded-xl bg-slate-950/80 border border-indigo-400/40 text-center text-xl font-black text-white focus:outline-none focus:border-indigo-400" />
+                  <button type="button" onclick="adjustDuoQuickWeight('partner', '${ex ? ex.id : ''}', ${loadStep})" class="w-11 h-11 rounded-xl bg-white/10 hover:bg-white/20 text-lg font-black">+</button>
+                </div>
+              </div>
+            </div>
+            ${hasUndo ? `<div class="flex justify-center"><button type="button" onclick="undoDuoQuickExercise()" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-200 flex items-center gap-1"><i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>Voltar ao exercício anterior</button></div>` : ''}
+          </div>
+          <div class="p-4 pb-6 shrink-0">
+            <button type="button" onclick="completeDuoQuickExercise('${cur.uid}', ${cur.totalSets})" class="w-full py-5 rounded-2xl bg-gradient-to-r from-emerald-500 to-indigo-500 hover:opacity-95 active:scale-[0.99] text-white text-base font-black tracking-wide shadow-xl transition">
+              ${qIdx + 1 < qList.length ? 'CONCLUIR EXERCÍCIO · PRÓXIMO' : 'CONCLUIR ÚLTIMO EXERCÍCIO'}
             </button>
           </div>`;
         if (window.lucide) lucide.createIcons();
